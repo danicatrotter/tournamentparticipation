@@ -35,7 +35,8 @@ Google Sheet.
 
 A form tickbox. BQ Technical Norms apply first, then Australian norms. For AWC:
 14-player roster; players 17+ use the Open table (max 120, 106+ = 5 days); the
-pitcher/catcher rule applies to under 18s only. For AYWC: 14-player roster. LL/IL/JL/SL
+pitcher/catcher rule applies to under 18s only; `cfg.womensDiv` 1 or 2 (Division 2:
+14+, 6 innings, 6-run limit in innings 1-3). For AYWC: 14-player roster. LL/IL/JL/SL
 are unchanged. Full detail: `docs/qld-bq-technical-norms.md`.
 
 Divisions: LL, IL, JL, SL (Little League rules, league age) and AYC U16, AYC U18,

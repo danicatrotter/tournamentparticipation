@@ -15,6 +15,20 @@ Sources: BQ Tournament Technical Norms - Women's (Nov 2025, v12) and Youth (Mar 
 | AWC | Women's State Titles (Women's norms) | Roster max 14 (8.4). BQ ladder. Players 17+ on the Open pitching table. Pitcher/catcher rule under 18 only. |
 | AYC U16, AYC U18 | No BQ equivalent | Nothing changes (Australian norms). |
 
+## Women's Division 1 and 2 (`cfg.womensDiv`)
+
+With AWC + QLD ticked, the form asks for the Women's Division. Titles show "Women's Div 1/2".
+
+| | Division 1 | Division 2 |
+|---|---|---|
+| Age (12.1) | 15 before the tournament | 14 before the tournament |
+| Game length (23) | 7 innings or 2 hours | 6 innings or 1 hr 45 min |
+| Run limit (24.1) | None | Max 6 runs an inning, innings 1-3 |
+| Players with no DOB | Treated as 17 (Open table) | Treated as 15 (13-16 table) |
+
+Division 2 uses 6 regulation innings if a ladder rule set that needs innings is chosen. Rosters (12-14),
+pitching tables and the BQ ladder are the same for both. The run limit is in the instructions only.
+
 ## Pitching - Women's 35.1 / 35.9
 
 | Assignment | 13-16 (max 95) | Open 17+ (max 120) | Rest from pitching |
