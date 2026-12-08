@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import ExistingTracker from "./existing.jsx";
 import {
-  uid, parseRosterPaste, LADDER_SYSTEMS, defaultLadderSystem, callApi,
+  uid, parseRosterPaste, LADDER_SYSTEMS, defaultLadderSystem, qldMaxPlayers, callApi,
   inp, sel, lbl, sub, card, sec, secT, divider, btn,
 } from "./shared.js";
 
@@ -60,6 +60,7 @@ export default function App() {
   const [numDays,     setNumDays]     = useState(3);
   const [finalsTeams, setFinalsTeams] = useState(4);
   const [ladderSystem,setLadderSystem]= useState(defaultLadderSystem("JL"));
+  const [qldNorms,    setQldNorms]    = useState(false);
   const [mode,        setMode]        = useState("new");  // "new" | "existing"
   const [days,        setDays]        = useState([emptyDay(0),emptyDay(1),emptyDay(2)]);
   const [teams,       setTeams]       = useState(() => [emptyTeam(3), emptyTeam(3)]);
@@ -69,7 +70,7 @@ export default function App() {
   const [pasteText,   setPasteText]   = useState({});
   const [pasteErr,    setPasteErr]    = useState({});
 
-  const maxPlayers = DIVISION_MAX_PLAYERS[division] || 16;
+  const maxPlayers = qldMaxPlayers(division, qldNorms) || DIVISION_MAX_PLAYERS[division] || 16;
 
   // When start date changes, auto-fill day labels
   const handleStartDate = (val) => {
@@ -138,6 +139,8 @@ export default function App() {
   const handleSubmit = useCallback(async () => {
     if (!email)     { alert("Please enter your email address."); return; }
     if (!startDate) { alert("Please enter the tournament start date."); return; }
+    const overMax = teams.find(t => t.players.length > maxPlayers);
+    if (overMax) { alert(`${overMax.name.trim() || "A team"} has ${overMax.players.length} players. The maximum for ${division}${qldNorms ? " (QLD State Titles)" : ""} is ${maxPlayers}.`); return; }
     setStep(2);
     try {
       const teamsPayload = teams.map((t,i) => ({
@@ -155,7 +158,7 @@ export default function App() {
       }));
       const data = await callApi({
         tournamentName:tourneyName, startDate, email, division, teams:teamsPayload,
-        finalsTeams: Math.min(finalsTeams, teams.length), ladderSystem,
+        finalsTeams: Math.min(finalsTeams, teams.length), ladderSystem, qldNorms,
       });
       setSheetUrl(data.url);
       setStep(3);
@@ -163,7 +166,7 @@ export default function App() {
       setErrMsg(err.message);
       setStep(4);
     }
-  }, [tourneyName, startDate, email, division, days, teams, finalsTeams, ladderSystem]);
+  }, [tourneyName, startDate, email, division, days, teams, finalsTeams, ladderSystem, qldNorms, maxPlayers]);
 
   // ── Step screens ───────────────────────────────────────────────────────────
   if (step===2) return (
@@ -220,6 +223,7 @@ export default function App() {
           setNumDays(3);
           setFinalsTeams(4);
           setLadderSystem(defaultLadderSystem("JL"));
+          setQldNorms(false);
           setDays([emptyDay(0),emptyDay(1),emptyDay(2)]);
           setTeams([emptyTeam(3),emptyTeam(3)]);
           setSheetUrl("");
@@ -294,7 +298,7 @@ export default function App() {
           <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:12,marginBottom:16}}>
             <div>
               <label style={lbl}>Competition Division</label>
-              <select style={sel} value={division} onChange={e=>{setDivision(e.target.value); setLadderSystem(defaultLadderSystem(e.target.value));}}>
+              <select style={sel} value={division} onChange={e=>{setDivision(e.target.value); setLadderSystem(defaultLadderSystem(e.target.value, qldNorms));}}>
                 {DIVISIONS.map(d=><option key={d} value={d}>{DIVISION_NAMES[d]}</option>)}
               </select>
               <div style={{...sub, color:"#8fa8c8", marginTop:6}}>{DIVISION_INFO[division]}</div>
@@ -308,12 +312,30 @@ export default function App() {
           </div>
 
           <div style={{marginBottom:16}}>
+            <label style={{...lbl, display:"flex", alignItems:"center", gap:8, cursor:"pointer"}}>
+              <input type="checkbox" checked={qldNorms}
+                onChange={e=>{setQldNorms(e.target.checked); setLadderSystem(defaultLadderSystem(division, e.target.checked));}}/>
+              Queensland State Titles (BQ Technical Norms)
+            </label>
+            <div style={sub}>
+              {qldNorms
+                ? (division==="AWC" || division==="AYWC"
+                    ? "BQ norms apply first, then Australian norms: 14-player rosters, BQ ranking (head-to-head, then runs allowed)"+
+                      (division==="AWC" ? ", and players 17+ pitch on the BQ Open table (max 120, 106+ pitches = 5 days rest)." : ".")
+                    : "BQ norms apply first, then Australian / Little League rules. For this division BQ follows the same rules, so only the instructions change.")
+                : "Tick for BQ State Titles. BQ Technical Norms then apply first, and Australian norms cover anything BQ does not."}
+            </div>
+          </div>
+
+          <div style={{marginBottom:16}}>
             <label style={lbl}>Ladder Rules</label>
             <select style={sel} value={ladderSystem} onChange={e=>setLadderSystem(e.target.value)}>
               {Object.entries(LADDER_SYSTEMS).map(([k,v])=><option key={k} value={k}>{v}</option>)}
             </select>
             <div style={sub}>
-              {ladderSystem==="PCT"
+              {ladderSystem==="BQ"
+                ? "Ranked on points (win 2, draw 1, loss 0, abandoned 0). Ties: head-to-head, then fewest runs allowed between the tied teams, then runs allowed against the highest-ranked teams (BQ Technical Norms)."
+                : ladderSystem==="PCT"
                 ? "Ranked on points % (points ÷ 2 × games with an official result). Head-to-head is not used. Enter innings batted for each team on the Results tab."
                 : "Ranked on points (win 2, draw 1, loss 0). Ties: head-to-head, then runs-allowed ratio (Little League pool play rules)."}
             </div>

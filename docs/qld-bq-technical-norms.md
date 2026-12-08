@@ -1,0 +1,52 @@
+# Queensland State Titles (BQ Technical Norms)
+
+Ticking **Queensland State Titles (BQ Technical Norms)** on the form stores
+`cfg.qldNorms = true`. BQ norms then apply first; anything BQ does not change
+falls back to the Australian (BA) norms or Little League rules the tracker already uses.
+
+Sources: BQ Tournament Technical Norms - Women's (Nov 2025, v12) and Youth (Mar 2026, v13).
+
+## What changes, by tracker division
+
+| Tracker division | BQ event | Changes when ticked |
+|---|---|---|
+| LL, IL, JL, SL | LL pathway State Titles | None to formulas or ladder (BQ follows Little League rules). Instructions note it. |
+| AYWC | Youth Women (Youth norms) | Roster max 14 (33). BQ ladder. Instructions: age rule (12.8), 7 innings / 2 hrs, run rules, 4-run limit. |
+| AWC | Women's State Titles (Women's norms) | Roster max 14 (8.4). BQ ladder. Players 17+ on the Open pitching table. Pitcher/catcher rule under 18 only. |
+| AYC U16, AYC U18 | No BQ equivalent | Nothing changes (Australian norms). |
+
+## Pitching - Women's 35.1 / 35.9
+
+| Assignment | 13-16 (max 95) | Open 17+ (max 120) | Rest from pitching |
+|---|---|---|---|
+| Short | 1-30 | 1-30 | 0 |
+| Moderate | 31-45 | 31-45 | 1 day |
+| Substantial | 46-60 | 46-60 | 2 days |
+| Major | 61-75 | 61-80 | 3 days |
+| Maximum | 76+ | 81-105 | 4 days |
+| | | 106+ | 5 days |
+
+- Before BQ, the tracker treated AWC players 18+ as having no limits. Under BQ they use the Open table.
+- One pitching outing per day (35.12). Three Short assignments on consecutive days need a day's rest (35.9).
+- Pitcher/catcher (36, under 18 only): 4+ innings caught means no pitching that day; more than a Short assignment means no catching that day.
+- Not automated (instructions only): 1 day's rest from catching after Moderate or more, and 1 day's rest from any defensive role after Maximum. Rest also carries into the next BQ tournament.
+
+## Ladder - rule set "BQ" (Women's 31-32, Youth 29.2)
+
+- Points: win 2, tie 1, loss or abandoned 0. Teams rank on points.
+- If any game was abandoned (No Result), teams rank on points % first, then points (Women's 32.5).
+- Ties, applied to the tied group and again to each smaller group it splits into:
+  1. **Head-to-head**: points earned in the games between the tied teams.
+  2. **Fewest runs allowed in the games between the tied teams**. This step is used only
+     when every tied team has played at least one of the others. The lowest goes above;
+     the rest go back to step 1.
+  3. **Runs allowed against the highest-ranked other team**, then the next, and so on.
+     Only teams that every tied team played are counted. The rest go back to step 1.
+  4. Still tied: the Tournament Director decides (marked ⚠️).
+- Innings are not used.
+
+### Our interpretations (check with the Tournament Director)
+
+- "Head-to-head" for 3+ teams = a mini-ladder of the games between them.
+- Step 3 uses the provisional ladder order to find the "highest ranked team".
+- The 32.5 percentage method's "head-to-head against teams above/below" uses the same tie procedure as above.

@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "Ladder.gs"), "utf8"), ctx);
-const { computeLadder, getRegulationInnings, inningsToOuts, getDefaultLadderSystem } = ctx;
+const { computeLadder, getRegulationInnings, inningsToOuts, getDefaultLadderSystem, storedLadderSystem, readResults } = ctx;
 
 // g("A 5-3 B") => home A scored 5, away B scored 3.
 // Optional innings batted: "A 5-3 B 8" (both teams) or "A 5-3 B 5/6" (home 5, away 6).
@@ -267,4 +267,96 @@ test("PCT: head-to-head is ignored", () => {
 test("PCT: no games yet -> no coin toss flags", () => {
   const res = computeLadder(["A", "B"], [], 7, "PCT");
   assert.ok(res.rows.every((r) => !r.unresolved && r.note === "No games played yet"));
+});
+
+// ── Sheets made by the first ladder version ──────────────────────────────────
+
+// Minimal stand-in for a spreadsheet with a Results tab
+const fakeSS = (header, rows) => ({
+  getSheetByName: () => ({
+    getLastRow: () => 3 + rows.length,
+    getRange: (r) => ({ getValues: () => (r === 3 ? [header] : rows) }),
+  }),
+});
+
+test("first-version trackers keep Little League rules; new ones use what was chosen", () => {
+  assert.equal(storedLadderSystem({ division: "AYWC" }), "LL");
+  assert.equal(storedLadderSystem({ division: "AYWC", ladderSystem: "PCT" }), "PCT");
+  assert.equal(storedLadderSystem({ division: "LL", ladderSystem: "LL" }), "LL");
+});
+
+test("first-version Results layout (8 columns) is read correctly", () => {
+  const header = ["Game","Day","Home Team","Runs","Away Team","Runs","Innings (extra only)","Check","",""];
+  const rows = [
+    [1, "Day 1 - Tuesday", "Bris South", 13, "Bris North", 2, "", "✓", "", ""],
+    [2, "", "Bris North", 3, "Bris South", 3, 9, "✓", "", ""],
+    [3, "", "", "", "", "", "", "", "", ""],
+  ];
+  const games = plain(readResults(fakeSS(header, rows)));
+  assert.equal(games.length, 2);
+  assert.deepEqual(games[0], { home: "Bris South", away: "Bris North", hr: 13, ar: 2, homeInn: "", awayInn: "", noResult: false });
+  assert.equal(games[1].homeInn, 9);
+  assert.equal(games[1].awayInn, 9); // one extra-innings value applies to both teams
+});
+
+test("current Results layout (10 columns) reads innings per team and No Result", () => {
+  const header = ["Game","Day","Home Team","Runs","Away Team","Runs","Home Inn Batted","Away Inn Batted","No Result","Check"];
+  const rows = [
+    [1, "", "A", 4, "B", 3, 6, "", false, "✓"],
+    [2, "", "A", "", "B", "", "", "", true, "⊘ No result"],
+  ];
+  const games = plain(readResults(fakeSS(header, rows)));
+  assert.equal(games.length, 2);
+  assert.equal(games[0].homeInn, 6);
+  assert.equal(games[0].awayInn, "");
+  assert.equal(games[1].noResult, true);
+});
+
+// ── QLD State Titles (BQ) rule set ────────────────────────────────────────────
+
+test("BQ default: women's divisions with QLD ticked; LL divisions stay LL", () => {
+  assert.equal(getDefaultLadderSystem("AWC", true), "BQ");
+  assert.equal(getDefaultLadderSystem("AYWC", true), "BQ");
+  assert.equal(getDefaultLadderSystem("AWC"), "PCT");
+  assert.equal(getDefaultLadderSystem("LL", true), "LL");
+  assert.equal(getDefaultLadderSystem("AYC U16", true), "PCT");
+});
+
+test("BQ: two teams level on points, head-to-head decides", () => {
+  // A and B 4 pts each, B beat A. C 0 pts.
+  const res = computeLadder(["A", "B", "C"], [g("B 4-2 A"), g("A 3-0 C"), g("B 1-0 C"), g("A 5-0 C")], 7, "BQ");
+  assert.deepEqual(order(res), ["B", "A", "C"]);
+  assert.equal(row(res, "B").note, "Head-to-head");
+  assert.equal(row(res, "A").note, "Head-to-head");
+});
+
+test("BQ: circular tie -> fewest runs allowed between them, then the rest back to head-to-head", () => {
+  // Each team 1-1. Runs allowed among them: A 5, C 6, B 7.
+  // A goes top on runs allowed; B and C go back to head-to-head, where B beat C.
+  const res = computeLadder(["A", "B", "C"], [g("A 5-1 B"), g("B 3-2 C"), g("C 4-3 A")], 7, "BQ");
+  assert.deepEqual(order(res), ["A", "B", "C"]);
+  assert.equal(row(res, "A").note, "Runs allowed (games between tied teams)");
+  assert.equal(row(res, "B").note, "Head-to-head");
+});
+
+test("BQ: tied teams that did not meet -> runs allowed vs the highest-ranked team", () => {
+  const games = [g("T 3-1 A"), g("T 5-1 B"), g("A 2-0 C"), g("B 2-0 C")];
+  const res = computeLadder(["T", "A", "B", "C"], games, 7, "BQ");
+  assert.deepEqual(order(res), ["T", "A", "B", "C"]);
+  assert.equal(row(res, "A").note, "Runs allowed vs T");
+});
+
+test("BQ: an abandoned game switches ranking to points %, then points", () => {
+  // A: 2-0 with one abandoned game (100%). B: 2-1 (66.7%) but the same points.
+  const games = [g("A 3-0 C"), g("A 2-1 D"), g("A 0-0 B NR"), g("B 5-0 C"), g("B 4-0 D"), g("D 1-0 B")];
+  const res = computeLadder(["A", "B", "C", "D"], games, 7, "BQ");
+  assert.deepEqual(order(res).slice(0, 2), ["A", "B"]);
+  assert.equal(res.excluded, 1);
+  assert.equal(row(res, "A").note, "Points % (abandoned games)");
+});
+
+test("BQ: nothing separates them -> unresolved, Tournament Director decides", () => {
+  const res = computeLadder(["A", "B"], [g("A 2-2 B")], 7, "BQ");
+  assert.equal(row(res, "A").unresolved, true);
+  assert.equal(row(res, "B").note, "⚠️ Unresolved: Tournament Director decides");
 });

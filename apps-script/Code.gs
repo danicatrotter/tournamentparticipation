@@ -14,6 +14,7 @@ function doPost(e) {
     if(data.action==="listTeams")       result=listTrackerTeams(data);
     else if(data.action==="addPlayers") result=addPlayersToSheet(data);
     else if(data.action==="addLadder")  result=addLadderToSheet(data);
+    else if(data.action==="enableAutoUpdate") result=enableAutoUpdate(data);
     else                                result={ url:createTournamentSheet(data) };
     result.ok=true;
     output.setContent(JSON.stringify(result));
@@ -21,6 +22,15 @@ function doPost(e) {
     output.setContent(JSON.stringify({ ok:false, error:err.message }));
   }
   return output;
+}
+
+// Run this once from the Apps Script editor (select it, click Run, allow access)
+// after deploying a version that adds new permissions. A web app running as
+// you cannot ask for new permissions by itself, so without this the ladder's
+// auto-update trigger cannot be created.
+function authorizeTriggers() {
+  var n=ScriptApp.getProjectTriggers().length;
+  Logger.log("Trigger permission granted. This project has "+n+" trigger(s).");
 }
 
 function doGet(e) {
@@ -74,7 +84,28 @@ function restDaysFormula(cellRef, tiers) {
 
 // Convert a rest-days number formula to a text label
 function restDaysLabel(daysFormula) {
-  return 'IF(('+daysFormula+')=0,"Nil",IF(('+daysFormula+')=1,"1 Day",IF(('+daysFormula+')=2,"2 Days",IF(('+daysFormula+')=3,"3 Days","4 Days"))))';
+  return 'IF(('+daysFormula+')=0,"Nil",IF(('+daysFormula+')=1,"1 Day",('+daysFormula+')&" Days"))';
+}
+
+// ── Queensland State Titles (BQ Technical Norms) ──────────────────────────────
+// cfg.qldNorms = true: BQ norms apply first, then the Australian / Little League
+// rules for anything BQ does not change. BQ changes, by tracker division:
+//   AWC  -> BQ Women's State Titles (Nov 2025 v12): roster 12-14; players 17+
+//           pitch on the Open table (max 120, Major 61-80, Maximum 81+,
+//           106+ = 5 days); pitcher/catcher rule under 18 only.
+//   AYWC -> BQ Youth Women (Youth Mar 2026 v13): roster 12-14.
+//   Both -> BQ ranking: head-to-head, then fewest runs allowed (ladder "BQ").
+//   LL/IL/JL/SL: BQ follows Little League rules, so nothing changes.
+function isQldWomens(division, qld) {
+  return !!qld && (division==="AWC"||division==="AYWC");
+}
+
+// BQ Women's Open pitching table (players 17 and over)
+var BQ_OPEN_TIERS=[{max:30,rest:0},{max:45,rest:1},{max:60,rest:2},{max:80,rest:3},{max:105,rest:4},{max:9999,rest:5}];
+
+function getPlayerTiers(division, age, qld, divisionTiers) {
+  if(qld&&division==="AWC"&&age>=17) return BQ_OPEN_TIERS;
+  return divisionTiers;
 }
 
 // Column letter from 1-based number
@@ -124,7 +155,8 @@ function getPlayerAge(dob,startDate,division) {
   return calcLeagueAge(dob,startDate);
 }
 
-function getMaxPlayers(division) {
+function getMaxPlayers(division, qld) {
+  if(isQldWomens(division, qld)) return 14;
   return {LL:14,IL:14,JL:14,SL:16,"AYC U16":20,"AYC U18":20,AWC:18,AYWC:16}[division]||16;
 }
 
@@ -140,6 +172,7 @@ function createTournamentSheet(data) {
   var email=data.email||"";
   var division=data.division||"JL";
   var finalsTeams=Math.max(0,Math.min(Number(data.finalsTeams)||0,teams.length));
+  var qld=data.qldNorms===true;
 
   // Team names drive the ladder and tab names, so they must be unique
   var usedNames={};
@@ -159,9 +192,9 @@ function createTournamentSheet(data) {
   try{ webAppUrl=ScriptApp.getService().getUrl()||""; }catch(e){}
   var cfg={
     tournamentName:tournamentName,startDate:startDate,division:division,teams:teams,
-    finalsTeams:finalsTeams,spreadsheetId:spreadsheetId,webAppUrl:webAppUrl
+    finalsTeams:finalsTeams,spreadsheetId:spreadsheetId,webAppUrl:webAppUrl,qldNorms:qld
   };
-  cfg.ladderSystem=getLadderSystem({division:division,ladderSystem:data.ladderSystem});
+  cfg.ladderSystem=getLadderSystem({division:division,ladderSystem:data.ladderSystem,qldNorms:qld});
 
   var configSheet=ss.insertSheet("__config__");
   configSheet.getRange(1,1).setValue(JSON.stringify(cfg));
@@ -169,15 +202,13 @@ function createTournamentSheet(data) {
 
   var instrSheet=ss.insertSheet("📋 Instructions — "+division);
   SpreadsheetApp.flush();
-  buildInstructionsSheet(instrSheet,division,tournamentName,cfg.ladderSystem);
+  buildInstructionsSheet(instrSheet,division,tournamentName,cfg.ladderSystem,qld);
   SpreadsheetApp.flush();
 
   // Ladder + Results (see Ladder.gs)
   var ladderSheet=ss.insertSheet(LADDER_SHEET);
   var resultsSheet=ss.insertSheet(RESULTS_SHEET);
   buildResultsSheet(resultsSheet,cfg);
-  SpreadsheetApp.flush();
-  updateLadder(ss);
   SpreadsheetApp.flush();
 
   teams.forEach(function(team){
@@ -186,7 +217,7 @@ function createTournamentSheet(data) {
     var cols=getGameColumns(division);
     var sh=ss.insertSheet(team.name||"Team");
     SpreadsheetApp.flush();
-    buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division);
+    buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division,qld);
     SpreadsheetApp.flush();
   });
 
@@ -203,6 +234,7 @@ function createTournamentSheet(data) {
   // and the "Recalculate ladder" link on the Ladder tab still works.
   try{ installLadderTrigger(ss); }
   catch(e){ Logger.log("Ladder trigger not installed: "+e.message); }
+  updateLadder(ss); // after the trigger, so the Ladder tab shows whether auto-update is on
 
   if(email){
     DriveApp.getFileById(spreadsheetId).addEditor(email);
@@ -212,7 +244,7 @@ function createTournamentSheet(data) {
       body:
         "Your Tournament Participation Tracker for "+tournamentName+" is ready.\n\n"+
         "Open it here: https://docs.google.com/spreadsheets/d/"+spreadsheetId+"/edit\n\n"+
-        "Competition Division: "+division+"\n\n"+
+        "Competition Division: "+division+(qld?" (QLD State Titles - BQ Technical Norms)":"")+"\n\n"+
         "─────────────────────────────\n"+
         "TO MAKE YOURSELF THE OWNER:\n"+
         "Open the spreadsheet, then go to File → Make a copy.\n"+
@@ -226,7 +258,7 @@ function createTournamentSheet(data) {
 }
 
 // ── Build one team sheet ──────────────────────────────────────────────────────
-function buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division) {
+function buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division,qld) {
   var ROSTER_COLS=3;
   var GAME_COLS=cols.length;
   var totalCols=ROSTER_COLS+games.length*GAME_COLS;
@@ -348,7 +380,7 @@ function buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division) {
   // ── STATUS formulas + conditional formatting ──────────────────────────────
   if(numP>0){
     applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
-      ROSTER_COLS,GAME_COLS,firstRow,numP);
+      ROSTER_COLS,GAME_COLS,firstRow,numP,qld);
     applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow,numP,division);
   }
   SpreadsheetApp.flush();
@@ -380,8 +412,8 @@ function applyTeamBorders(sh,games,cols,ROSTER_COLS,GAME_COLS,numP,totalCols) {
 // ── Apply STATUS formulas ─────────────────────────────────────────────────────
 // Key design: the STATUS formula for each game is self-contained and references
 // only fixed column letters. This keeps formulas short and avoids length limits.
-function applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
-    ROSTER_COLS,GAME_COLS,firstRow,numP) {
+function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTiers,
+    ROSTER_COLS,GAME_COLS,firstRow,numP,qld) {
 
   var iP    =colIdx(cols,"P");
   var iStart=colIdx(cols,"Start");
@@ -411,9 +443,14 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
     var dm=note.match(/DOB:([\d-]+)/);
     var dob=dm?dm[1]:(p.dob||"");
     var age=getPlayerAge(dob,startDate,division)||getDefaultAge(division);
-    var noLimit=(division==="AWC"&&age>=18);
+    var tiers=getPlayerTiers(division,age,qld,divisionTiers);
+    // AWC 18+: no limits under Australian norms; BQ (QLD) applies the Open table instead
+    var noLimit=(division==="AWC"&&age>=18&&!qld);
     var noPitchCatch=(division==="AYC U16"||division==="AYC U18"||
                       division==="AWC"||division==="AYWC");
+    // BQ Women's 36: the pitcher/catcher rule is for under 18s only
+    var noCatchRules=(qld&&division==="AWC"&&age>=18);
+    if(noCatchRules) noPitchCatch=false;
     // Divisions where pitching in both games of a DH is allowed
     // (JL non-age12 and SL): pitch counts add together for rest purposes
     var canPitchBothGames=(division==="JL"&&age!==12)||division==="SL";
@@ -526,7 +563,7 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
 
         // Catcher-to-pitcher block: if G1 catching ≥4 innings → ⛔ Ineligible in G2
         // Gated on g1.cLetter only — Start need not be entered in G1
-        if(g1&&g1.cLetter){
+        if(g1&&g1.cLetter&&!noCatchRules){
           var catchBlock=g1.cLetter+R+">=4";
           g2blockPart=g2blockPart?"OR("+g2blockPart+","+catchBlock+")":catchBlock;
         }
@@ -553,7 +590,7 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
         // Removed from flagParts — handled by catcherIneligPart below
       }
 
-      if(!noPitchCatch&&gameNum===2){
+      if(!noPitchCatch&&!noCatchRules&&gameNum===2){
         var g1f=null;
         gameInfo.forEach(function(prev){
           if(prev.g.dayIdx===dayIdx&&prev.g.gameNum===1) g1f=prev;
@@ -572,7 +609,7 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
       // Only block pitching when Start is blank - if Start is already entered,
       // pitching came first and catching after is permitted (under 41-pitch rule).
       // Entry order proxy: Start present = pitched first.
-      var catcherIneligPart=(!noPitchCatch&&cRef&&stRef) ? "AND("+stRef+"<=0,"+cRef+">=4)" : null;
+      var catcherIneligPart=(!noPitchCatch&&!noCatchRules&&cRef&&stRef) ? "AND("+stRef+"<=0,"+cRef+">=4)" : null;
 
       // Combine all ⛔ Ineligible sources: G2 same-day block + same-game catcher
       var allIneligParts=[];
@@ -778,7 +815,7 @@ function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow
 }
 
 // ── Division instructions ─────────────────────────────────────────────────────
-function getDivisionInstructions(division) {
+function getDivisionInstructions(division, qld) {
   var isLL=division==="LL",isIL=division==="IL",isJL=division==="JL",isSL=division==="SL";
   var isAYC16=division==="AYC U16",isAYC18=division==="AYC U18";
   var isAWC=division==="AWC",isAYWC=division==="AYWC";
@@ -797,7 +834,7 @@ function getDivisionInstructions(division) {
     ?"Player ages are calculated as their actual age on the tournament start date."
     :"Player ages are calculated using the Little League league age system — how old a player turns between 1 September of the previous year and 31 August of the current season year.";
 
-  var maxP=getMaxPlayers(division);
+  var maxP=getMaxPlayers(division, qld);
 
   var pitchLimits,restTiers,twoGameRule,catchingRules,consecutiveRule,specialRules;
 
@@ -852,6 +889,20 @@ function getDivisionInstructions(division) {
     specialRules="No Defensive Outs (DO) requirement (Technical Norms 16.1).\nPlayers 18+ at tournament start: pitch and status cells remain active regardless of pitch count.";
   }
 
+  if(qld) divFull+=" - QLD State Titles (BQ Technical Norms first, then Australian norms)";
+  if(qld&&isAWC){
+    pitchLimits="BQ Women's Technical Norms (Nov 2025) 35.1:\nPlayers 13-16: 95 pitches per day maximum.\nPlayers 17 and over (Open): 120 pitches per day maximum.\nPitch limits follow the player's age, whatever tournament they are in.";
+    restTiers="Players 13-16:\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-75 pitches) — 3 calendar days rest\nMaximum (76+ pitches) — 4 calendar days rest\n\nPlayers 17 and over (Open):\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-80 pitches) — 3 calendar days rest\nMaximum (81-105 pitches) — 4 calendar days rest\n106+ pitches — 5 calendar days rest\n\nModerate, Substantial and Major also need 1 day's rest from catching. Maximum needs 1 day's rest from any defensive role (DH, pinch hitter or pinch runner only).\nRest carries over to the next BQ tournament (e.g. Women's into Youth Women's).";
+    twoGameRule="A player once removed as a pitcher may not pitch again in the same day (BQ 35.12).\nOnce pitches are recorded in Game 1, Game 2 pitch cells are blacked out.";
+    catchingRules="Under 18 only (BQ 36): a player who catches 4 or more innings may not pitch that day, and a pitcher who goes past a Short assignment (31+ pitches) may not catch that day.\nThe tracker flags any pitching and catching on the same day for under 18s for ⚠️ Review.\nPlayers 18 and over: no pitcher/catcher restriction.";
+    consecutiveRule="Three Short assignments on consecutive days need 1 day's rest from pitching and catching (BQ 35.9).\nThe tracker blacks out a third consecutive day of pitching.";
+    specialRules="Division 1 (15+): 7 innings or 2 hours. Division 2 (14+): 6 innings or 1 hr 45 min, max 6 runs per inning in the first 3 innings.\nTimed games revert to the score at the last completed inning.\nNo points for an abandoned game.";
+  } else if(qld&&isAYWC){
+    specialRules+="\nBQ Youth Women (Youth Technical Norms Mar 2026): roster 12-14 players. Age limit: under the age on 31 December of the preceding year.\n7 innings, regulation after 5; 2-hour time limit. Run rule 15 after 5 innings, 8 after 6.\nMax 4 runs per inning in the first 4 innings (the walk-off exception applies).\nRest carries over to the next BQ tournament.";
+  } else if(qld){
+    specialRules+="\nQLD State Titles: the BQ Youth Technical Norms follow Little League rules for this division, so the limits above apply.";
+  }
+
   return {
     divFull:divFull,maxP:maxP,ageSystem:ageSystem,
     pitchLimits:pitchLimits,restTiers:restTiers,twoGameRule:twoGameRule,
@@ -860,7 +911,7 @@ function getDivisionInstructions(division) {
 }
 
 // ── Build instructions sheet ──────────────────────────────────────────────────
-function buildInstructionsSheet(sh,division,tournamentName,ladderSystem) {
+function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld) {
   sh.clearContents();sh.clearFormats();
   sh.setColumnWidth(1,240);sh.setColumnWidth(2,620);
 
@@ -873,7 +924,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem) {
   var BBG="#222222",BFG="#888888";
   var FBG="#cc2222",FFG="#ffffff";
 
-  var info=getDivisionInstructions(division);
+  var info=getDivisionInstructions(division,qld);
   var row=1;
 
   function write(r,label,value,bold){
@@ -1013,7 +1064,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem) {
       function(label,text,bold){ write(row,label,text,bold); row++; },
       function(){ blank(row); row++; },
       function(text){ heading(row,text); row++; },
-      division, ladderSystem);
+      division, ladderSystem, qld);
   }
 
   heading(row,"MAKING YOURSELF THE OWNER");row++;

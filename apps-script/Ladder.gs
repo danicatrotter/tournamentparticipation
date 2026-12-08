@@ -23,7 +23,19 @@
 //   Head-to-head is not used. Innings are the innings that count in the
 //   official result, entered per team, in baseball notation (5.2 = 5⅔).
 //
-// In both, a game marked "No result" (abandoned without an official result)
+// "BQ" - Baseball Queensland State Titles (Women's norms 31-32, Youth norms 29.2)
+//   Rank on points (Win 2 · Draw 1 · Loss 0, no points for an abandoned game).
+//   If any game was abandoned (No result), rank on points % first, then points.
+//   Ties, applied to the tied group and again to every smaller group it splits into:
+//   1. Head-to-head: points earned in the games between the tied teams.
+//   2. Fewest runs allowed in the games between the tied teams. The team(s) with
+//      the fewest go above the rest; each part goes back to step 1.
+//   3. Fewest runs allowed against the highest-ranked other team, then the next,
+//      and so on (only teams all the tied teams played). Back to step 1.
+//   4. Still tied: Tournament Director decides.
+//   Innings are not used.
+//
+// In all of them, a game marked "No result" (abandoned without an official result)
 // is excluded entirely.
 //
 // The ranking core (computeLadder and helpers) is plain JavaScript with no
@@ -47,10 +59,16 @@ var NOTE_NO_GAMES   = "No games played yet";
 var NOTE_PCT_RA     = "Runs allowed per inning";
 var NOTE_PCT_TQB    = "TQB";
 var NOTE_COIN       = "⚠️ Coin toss";
+var NOTE_BQ_RA      = "Runs allowed (games between tied teams)";
+var NOTE_BQ_VS      = "Runs allowed vs ";
+var NOTE_BQ_PCT     = "Points % (abandoned games)";
+var NOTE_BQ_PTS     = "Points (level on points %)";
+var NOTE_BQ_UNRES   = "⚠️ Unresolved: Tournament Director decides";
 
 var LADDER_SYSTEMS = {
   LL:  "Little League (head-to-head, runs-allowed ratio)",
   PCT: "Points % (runs allowed per inning, TQB, coin toss)",
+  BQ:  "QLD State Titles (head-to-head, runs allowed)",
 };
 
 function getRegulationInnings(division) {
@@ -61,12 +79,23 @@ function isLittleLeagueDivision(division) {
   return division==="LL"||division==="IL"||division==="JL"||division==="SL";
 }
 
-function getDefaultLadderSystem(division) {
-  return isLittleLeagueDivision(division) ? "LL" : "PCT";
+// qld: Queensland State Titles (BQ Technical Norms) - BQ ranking for the women's
+// divisions; LL divisions keep Little League rules; anything else falls back.
+function getDefaultLadderSystem(division, qld) {
+  if(isLittleLeagueDivision(division)) return "LL";
+  if(qld&&(division==="AWC"||division==="AYWC")) return "BQ";
+  return "PCT";
 }
 
+// For a NEW tracker: the chosen rule set, or the division's default
 function getLadderSystem(cfg) {
-  return LADDER_SYSTEMS[cfg.ladderSystem] ? cfg.ladderSystem : getDefaultLadderSystem(cfg.division);
+  return LADDER_SYSTEMS[cfg.ladderSystem] ? cfg.ladderSystem : getDefaultLadderSystem(cfg.division, cfg.qldNorms);
+}
+
+// For an EXISTING tracker: the rule set it was created with. Trackers made by
+// the first ladder version stored no rule set and always used Little League.
+function storedLadderSystem(cfg) {
+  return LADDER_SYSTEMS[cfg.ladderSystem] ? cfg.ladderSystem : "LL";
 }
 
 // ── Ranking core (pure) ───────────────────────────────────────────────────────
@@ -112,10 +141,10 @@ function fracValue(f) { return f.d===0 ? null : f.n/f.d; }
 // teamNames: array of unique names.
 // games: [{home, away, hr, ar, homeInn, awayInn, noResult}]
 //   homeInn / awayInn = innings BATTED by each team (blank = regulation).
-// system: "LL" (default) or "PCT".
+// system: "LL" (default), "PCT" or "BQ".
 // Returns {rows:[...], counted, excluded}
 function computeLadder(teamNames, games, regInnings, system) {
-  system = system==="PCT" ? "PCT" : "LL";
+  system = (system==="PCT"||system==="BQ") ? system : "LL";
   var stats={}, names=[];
   teamNames.forEach(function(n){
     if(stats[n]) return;
@@ -143,7 +172,9 @@ function computeLadder(teamNames, games, regInnings, system) {
     addResult(stats[g.away], game.ar, game.hr, awayDef, awayBat);
   });
 
-  var ordered = system==="PCT" ? rankByPercentage(names, stats) : rankLittleLeague(names, stats, valid);
+  var ordered = system==="PCT" ? rankByPercentage(names, stats)
+              : system==="BQ"  ? rankQueensland(names, stats, valid, excluded>0)
+              : rankLittleLeague(names, stats, valid);
   var rows=ordered.map(function(o,i){
     var s=stats[o.team];
     return {
@@ -198,6 +229,126 @@ function rankByPercentage(names, stats) {
     if(level===criteria.length) return {team:t, note:NOTE_COIN, unresolved:true};
     return {team:t, note:labels[level], unresolved:false};
   });
+}
+
+// ── Queensland (BQ) rule set ──────────────────────────────────────────────────
+
+// Points each team earned in the games between the teams in group
+function miniLeaguePoints(games, group) {
+  var pts={}, played=0;
+  group.forEach(function(t){ pts[t]=0; });
+  games.forEach(function(g){
+    if(!(g.home in pts)||!(g.away in pts)) return;
+    played++;
+    if(g.hr>g.ar) pts[g.home]+=2;
+    else if(g.ar>g.hr) pts[g.away]+=2;
+    else { pts[g.home]++; pts[g.away]++; }
+  });
+  return {pts:pts, played:played};
+}
+
+// Total runs t allowed in games against the teams in among (null if none played)
+function runsAllowedAgainst(games, t, among) {
+  var ra=0, n=0;
+  games.forEach(function(g){
+    if(g.home===t&&among.indexOf(g.away)>=0){ ra+=g.ar; n++; }
+    else if(g.away===t&&among.indexOf(g.home)>=0){ ra+=g.hr; n++; }
+  });
+  return n ? ra : null;
+}
+
+// Split group into ordered levels by key (lower first if asc). Returns [[teams]...]
+function splitBy(group, key, asc) {
+  var byK={}, ks=[];
+  group.forEach(function(t){
+    var k=key(t);
+    if(!(k in byK)){ byK[k]=[]; ks.push(k); }
+    byK[k].push(t);
+  });
+  ks.sort(function(a,b){ return asc ? a-b : b-a; });
+  return ks.map(function(k){ return byK[k]; });
+}
+
+// refOrder: every team in provisional ladder order (for "vs highest ranked team")
+function orderQueenslandGroup(games, group, refOrder) {
+  var out=[];
+  function solve(teams, note) {
+    if(teams.length===1){ out.push({team:teams[0], note:note, unresolved:false}); return; }
+    // 1. Head-to-head
+    var h=miniLeaguePoints(games, teams);
+    if(h.played){
+      var lv=splitBy(teams, function(t){ return h.pts[t]; }, false);
+      if(lv.length>1){ lv.forEach(function(l){ solve(l, NOTE_H2H); }); return; }
+      // 2. Fewest runs allowed in the games between them
+      //    (only when every tied team has played at least one of the others)
+      var raV={}, raOk=true;
+      teams.forEach(function(t){ raV[t]=runsAllowedAgainst(games, t, teams); if(raV[t]===null) raOk=false; });
+      var ra=raOk ? splitBy(teams, function(t){ return raV[t]; }, true) : [teams];
+      if(ra.length>1){ solve(ra[0], NOTE_BQ_RA); solve([].concat.apply([], ra.slice(1)), NOTE_BQ_RA); return; }
+    }
+    // 3. Runs allowed against the highest ranked other team, then the next...
+    for(var i=0;i<refOrder.length;i++){
+      var ref=refOrder[i];
+      if(teams.indexOf(ref)>=0) continue;
+      var vals={}, all=true;
+      teams.forEach(function(t){ var v=runsAllowedAgainst(games, t, [ref]); if(v===null) all=false; vals[t]=v; });
+      if(!all) continue;
+      var lv3=splitBy(teams, function(t){ return vals[t]; }, true);
+      if(lv3.length>1){
+        solve(lv3[0], NOTE_BQ_VS+ref);
+        solve([].concat.apply([], lv3.slice(1)), NOTE_BQ_VS+ref);
+        return;
+      }
+    }
+    // 4. Nothing separates them
+    var none=teams.every(function(t){ return !games.some(function(g){ return g.home===t||g.away===t; }); });
+    teams.forEach(function(t){
+      out.push(none ? {team:t, note:NOTE_NO_GAMES, unresolved:false} : {team:t, note:NOTE_BQ_UNRES, unresolved:true});
+    });
+  }
+  solve(group, "");
+  return out;
+}
+
+function rankQueensland(names, stats, games, usePct) {
+  // Primary: points, or points % then points when games were abandoned (Women's 32.5)
+  function primary(t){
+    var s=stats[t];
+    return usePct ? [s.gp ? s.pts/(2*s.gp) : -1, s.pts] : [s.pts];
+  }
+  function levels(){
+    var map={}, keys=[];
+    names.forEach(function(t){
+      var k=JSON.stringify(primary(t));
+      if(!map[k]){ map[k]=[]; keys.push(primary(t)); }
+      map[k].push(t);
+    });
+    keys.sort(function(a,b){ for(var i=0;i<a.length;i++){ if(a[i]!==b[i]) return b[i]-a[i]; } return 0; });
+    return keys.map(function(k){ return map[JSON.stringify(k)]; });
+  }
+  function pass(refOrder){
+    var out=[];
+    levels().forEach(function(group){
+      if(group.length===1){ out.push({team:group[0], note:"", unresolved:false}); return; }
+      out=out.concat(orderQueenslandGroup(games, group, refOrder));
+    });
+    return out;
+  }
+  // Pass 1 ranks on points only to get a provisional order for step 3; pass 2 uses it
+  var provisional=pass(levels().reduce(function(a,l){ return a.concat(l); }, []));
+  var out=pass(provisional.map(function(o){ return o.team; }));
+  if(usePct){
+    // Say why teams level on points but split by points % are where they are
+    out.forEach(function(o){
+      if(o.note||stats[o.team].gp===0) return;
+      var s=stats[o.team];
+      var samePts=names.some(function(u){ return u!==o.team&&stats[u].pts===s.pts; });
+      var samePct=names.some(function(u){ return u!==o.team&&stats[u].gp&&stats[u].pts*s.gp===s.pts*stats[u].gp; });
+      if(samePct) o.note=NOTE_BQ_PTS; else if(samePts) o.note=NOTE_BQ_PCT;
+    });
+  }
+  out.forEach(function(o){ if(stats[o.team].gp===0) o.note=NOTE_NO_GAMES; });
+  return out;
 }
 
 // ── Little League rule set ────────────────────────────────────────────────────
@@ -337,15 +488,19 @@ function readResults(ss) {
   if(!sh) return games;
   var last=sh.getLastRow();
   if(last<RESULTS_FIRST_ROW) return games;
+  // First-version Results tabs have 8 columns: one "Innings (extra only)"
+  // column for both teams, then Check. No "No Result" column.
+  var header=sh.getRange(3,1,1,RESULTS_COLS).getValues()[0];
+  var legacy=String(header[7]).trim()==="Check";
   var vals=sh.getRange(RESULTS_FIRST_ROW,1,last-RESULTS_FIRST_ROW+1,RESULTS_COLS).getValues();
   vals.forEach(function(r){
     var home=String(r[2]).trim(), away=String(r[4]).trim();
-    var noResult=(r[8]===true);
+    var noResult=!legacy&&(r[8]===true);
     var hr=toRuns(r[3]), ar=toRuns(r[5]);
     if(!home||!away) return;
     if(!noResult&&(hr===null||ar===null)) return;
     games.push({home:home, away:away, hr:hr||0, ar:ar||0,
-                homeInn:r[6], awayInn:r[7], noResult:noResult});
+                homeInn:r[6], awayInn:legacy ? r[6] : r[7], noResult:noResult});
   });
   return games;
 }
@@ -356,14 +511,16 @@ function expectedPoolGames(teams) {
   return Math.ceil(total/2);
 }
 
-function updateLadder(ss) {
+// autoUpdate: true when called from the edit trigger (so it is on); otherwise checked
+function updateLadder(ss, autoUpdate) {
   var cfg=readConfig(ss);
   var reg=getRegulationInnings(cfg.division);
-  var system=getLadderSystem(cfg);
+  var system=storedLadderSystem(cfg);
   var teamNames=(cfg.teams||[]).map(function(t){ return t.name; });
   var games=readResults(ss);
   var ladder=computeLadder(teamNames, games, reg, system);
-  writeLadder(ss.getSheetByName(LADDER_SHEET), ladder, cfg, reg, system, games.length);
+  if(autoUpdate===undefined) autoUpdate=hasLadderTrigger(ss);
+  writeLadder(ss.getSheetByName(LADDER_SHEET), ladder, cfg, reg, system, games.length, autoUpdate);
 }
 
 // ── Results sheet ─────────────────────────────────────────────────────────────
@@ -371,6 +528,11 @@ function updateLadder(ss) {
 function resultsHelpText(system, reg) {
   var common="Enter POOL PLAY games only (not finals). The Ladder updates automatically. "+
     "No result: tick for a game abandoned without an official result - it is left out of the ladder entirely. ";
+  if(system==="BQ"){
+    return common+
+      "Runs: use the official result. In a timed game the score reverts to the last completed inning. "+
+      "Innings are not used by the QLD ranking - leave them blank.";
+  }
   if(system==="PCT"){
     return common+
       "Runs and innings: use the runs and innings that count in the official result. "+
@@ -393,7 +555,7 @@ function buildResultsSheet(sh, cfg) {
   var dayLabels=days.map(function(d,i){ return "Day "+(i+1)+" - "+d.label; });
   var numRows=Math.max(10, expectedPoolGames(cfg.teams)+5);
   var first=RESULTS_FIRST_ROW, C=RESULTS_COLS;
-  var innHeader = system==="PCT" ? "Inn Batted" : "Inn (extra only)";
+  var innHeader = system==="PCT" ? "Inn Batted" : system==="BQ" ? "Inn (not used)" : "Inn (extra only)";
 
   sh.clear();
 
@@ -440,7 +602,7 @@ function buildResultsSheet(sh, cfg) {
     .setAllowInvalid(false).setHelpText("Runs that count in the official result (0 or more).").build();
   sh.getRange(first,4,numRows,1).setDataValidation(runsRule);
   sh.getRange(first,6,numRows,1).setDataValidation(runsRule);
-  var innRule = system==="PCT"
+  var innRule = system!=="LL"
     ? SpreadsheetApp.newDataValidation().requireNumberBetween(0,30).setAllowInvalid(false)
         .setHelpText("Innings this team batted in the official result. Blank = full "+reg+". Use .1 / .2 for outs (5.2 = 5 innings and 2 outs).").build()
     : SpreadsheetApp.newDataValidation().requireNumberBetween(reg+1,30).setAllowInvalid(false)
@@ -474,9 +636,13 @@ function ladderColumns(system) {
     {h:"W",    w:40,  v:function(r){ return r.w; }},
     {h:"L",    w:40,  v:function(r){ return r.l; }},
     {h:"D",    w:40,  v:function(r){ return r.d; }},
-    {h:"Pts",  w:45,  v:function(r){ return r.pts; }, bold:system==="LL"},
+    {h:"Pts",  w:45,  v:function(r){ return r.pts; }, bold:system!=="PCT"},
   ];
-  if(system==="PCT"){
+  if(system==="BQ"){
+    cols.push({h:"Pts %", w:60, v:function(r){ return n(r.pct); }, fmt:"0.0"});
+    cols.push({h:"RS",    w:45, v:function(r){ return r.rs; }});
+    cols.push({h:"RA",    w:45, v:function(r){ return r.ra; }});
+  } else if(system==="PCT"){
     cols.push({h:"Pts %",   w:60, v:function(r){ return n(r.pct); }, fmt:"0.0", bold:true});
     cols.push({h:"RS",      w:45, v:function(r){ return r.rs; }});
     cols.push({h:"RA",      w:45, v:function(r){ return r.ra; }});
@@ -495,6 +661,10 @@ function ladderColumns(system) {
 }
 
 function ladderInfoText(system, reg) {
+  if(system==="BQ"){
+    return "QLD State Titles (BQ Technical Norms)   ·   Win 2 · Draw 1 · Loss 0 · Abandoned 0   ·   "+
+      "Ties: head-to-head, then fewest runs allowed between the tied teams, then vs the highest-ranked teams";
+  }
   if(system==="PCT"){
     return "Win 2 · Draw 1 · Loss 0   ·   Points % = points ÷ (2 × games with an official result)   ·   "+
       "Ties: runs allowed per inning defended, then TQB, then coin toss";
@@ -503,7 +673,8 @@ function ladderInfoText(system, reg) {
     reg+" per game, more for extra innings)";
 }
 
-function writeLadder(sh, ladder, cfg, reg, system, entered) {
+// autoUpdate: true / false / null (unknown)
+function writeLadder(sh, ladder, cfg, reg, system, entered, autoUpdate) {
   var FONT="Open Sans", HB="#1a3a5c", H3="#4a90c4", WHITE="#ffffff", PALE="#f0f4f8";
   var QUAL="#fff4d6", GOLD="#c8a84b";
   var cols=ladderColumns(system), C=cols.length;
@@ -569,8 +740,16 @@ function writeLadder(sh, ladder, cfg, reg, system, entered) {
     sh.getRange(row,1,1,C).merge()
       .setValue(system==="PCT"
         ? "⚠️ Teams marked ⚠️ are level on every tiebreaker. Decide their order by coin toss."
+        : system==="BQ"
+        ? "⚠️ Teams marked ⚠️ are still tied after every BQ tiebreaker. The Tournament Director decides their order."
         : "⚠️ Teams marked ⚠️ are still tied after every tiebreaker. Their order must be decided by the Tournament Committee (playoff, blind draw or coin flip).")
       .setFontColor("#cc0000").setFontFamily(FONT).setFontSize(9).setFontWeight("bold").setWrap(true);
+    row++;
+  }
+  if(autoUpdate!==true){ // off, or cannot be confirmed (no trigger permission)
+    sh.getRange(row,1,1,C).merge()
+      .setValue("⚠️ Auto-update is OFF for this sheet. Click 🔄 Recalculate ladder below after entering results - it also switches auto-update back on.")
+      .setBackground("#ffcccc").setFontColor("#cc0000").setFontFamily(FONT).setFontSize(9).setFontWeight("bold").setWrap(true);
     row++;
   }
   if(entered<expected){
@@ -596,12 +775,23 @@ function writeLadder(sh, ladder, cfg, reg, system, entered) {
 
 // ── Instructions section (appended to the Instructions tab) ───────────────────
 // write(label, text, bold) / blank() / heading(text) are the Instructions tab helpers.
-function writeLadderInstructions(write, blank, heading, division, system) {
+function writeLadderInstructions(write, blank, heading, division, system, qld) {
   var reg=getRegulationInnings(division);
   heading("LADDER & FINALS SEEDING - "+LADDER_SYSTEMS[system].toUpperCase());
+  if(qld&&system!=="BQ"){
+    write("QLD State Titles","BQ Technical Norms apply first. For this division they do not change the ranking rules, so the rules below apply.",true);
+  }
   write("Entering results","Open the 📝 Results tab and enter each POOL PLAY game: home team, runs, away team, runs. Do not enter finals games. The 🏆 Ladder tab updates automatically within a few seconds.",true);
   write("No result","Tick No Result for a game abandoned without an official result. It is left out of the ladder and the tiebreakers.",true);
-  if(system==="PCT"){
+  if(system==="BQ"){
+    write("Points","Win 2 · Draw 1 · Loss 0. No points for an abandoned game. Teams are ranked on points (BQ Women's norms 31-32, Youth norms 29.2).",true);
+    write("Abandoned games","If any pool game is abandoned (No Result ticked), teams are ranked on points % first (points ÷ points possible from games with a result), then on points.",true);
+    write("Tiebreaker 1 - Head-to-head","Points earned in the games between the tied teams only. If this splits the teams, each smaller group that is still tied starts again at this step.",true);
+    write("Tiebreaker 2 - Runs allowed between tied teams","Fewest runs allowed in the games between the tied teams ranks higher. The remaining teams go back to head-to-head.",true);
+    write("Tiebreaker 3 - Runs allowed vs top teams","Fewest runs allowed against the highest-ranked other team, then the next highest, and so on. The remaining teams go back to head-to-head. The final two teams are decided by head-to-head.",true);
+    write("Still tied","Marked ⚠️ on the Ladder. The Tournament Director decides.",true);
+    write("Runs","Use the official result. In a timed game the score reverts to the last completed inning; a tie at that point is a tied game. Innings are not needed.",true);
+  } else if(system==="PCT"){
     write("Points","Win 2 · Draw 1 · Loss 0.\nPoints % = points earned ÷ (2 × pool games with an official result) × 100.\nExample: a 4-1 record earns 8 of 10 possible points (80%). A 4-2 record earns 8 of 12 (66.7%).",true);
     write("1. Points %","Highest percentage ranks first.",true);
     write("2. Runs allowed per inning defended","If tied: total runs allowed ÷ total innings defended. The lower result ranks higher.",true);
@@ -627,6 +817,33 @@ function writeLadderInstructions(write, blank, heading, division, system) {
 // installs an edit trigger on it. Apps Script allows 20 triggers per user per
 // script, so the oldest ladder trigger is removed when the limit is near.
 
+// true / false, or null if the script is not allowed to read triggers
+function hasLadderTrigger(ss) {
+  try {
+    var id=ss.getId();
+    return ScriptApp.getProjectTriggers().some(function(t){
+      return t.getHandlerFunction()===LADDER_HANDLER && t.getTriggerSourceId()===id;
+    });
+  } catch(e) {
+    return null;
+  }
+}
+
+// Install the edit trigger unless this sheet already has one. Throws a clear
+// error when the script has not been given permission to manage triggers.
+function ensureLadderTrigger(ss) {
+  var has;
+  try { has=hasLadderTrigger(ss); } catch(e) { has=null; }
+  if(has) return true;
+  try {
+    installLadderTrigger(ss);
+  } catch(e) {
+    throw new Error("Auto-update could not be switched on: the script needs permission to manage triggers. "+
+      "In the Apps Script editor, choose the function authorizeTriggers, click Run and allow access. ("+e.message+")");
+  }
+  return true;
+}
+
 function installLadderTrigger(ss) {
   var props=PropertiesService.getScriptProperties();
   var all=ScriptApp.getProjectTriggers();
@@ -651,7 +868,7 @@ function onLadderEdit(e) {
   if(e.range.getSheet().getName()!==RESULTS_SHEET) return;
   var lock=LockService.getScriptLock();
   if(!lock.tryLock(30000)) return;
-  try { updateLadder(e.source); }
+  try { updateLadder(e.source, true); }
   finally { lock.releaseLock(); }
 }
 
@@ -661,10 +878,14 @@ function refreshLadderPage(id) {
   try {
     var ss=SpreadsheetApp.openById(id);
     if(!ss.getSheetByName(CONFIG_SHEET)||!ss.getSheetByName(LADDER_SHEET)) throw new Error("Not a tournament tracker.");
+    // Repair auto-update if it is off, then recalculate
+    var autoMsg="Auto-update is on.";
+    try { ensureLadderTrigger(ss); }
+    catch(e) { autoMsg="⚠️ "+e.message; }
     var lock=LockService.getScriptLock();
     lock.waitLock(30000);
     try { updateLadder(ss); } finally { lock.releaseLock(); }
-    msg="✅ Ladder updated. You can close this tab and return to your spreadsheet.";
+    msg="✅ Ladder updated. "+autoMsg+" You can close this tab and return to your spreadsheet.";
   } catch(err) {
     msg="❌ Could not update the ladder: "+err.message;
   }

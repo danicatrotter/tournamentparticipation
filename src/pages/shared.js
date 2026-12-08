@@ -30,9 +30,17 @@ export const parseRosterPaste = (text) => {
 export const LADDER_SYSTEMS = {
   LL:  "Little League - head-to-head, then runs-allowed ratio",
   PCT: "Points % - runs allowed per inning, then TQB, then coin toss",
+  BQ:  "QLD State Titles - head-to-head, then runs allowed (BQ norms)",
 };
 const LL_DIVISIONS = ["LL","IL","JL","SL"];
-export const defaultLadderSystem = (division) => LL_DIVISIONS.includes(division) ? "LL" : "PCT";
+// qld: Queensland State Titles - BQ Technical Norms first, then Australian norms
+export const defaultLadderSystem = (division, qld=false) =>
+  LL_DIVISIONS.includes(division) ? "LL"
+  : (qld && (division==="AWC" || division==="AYWC")) ? "BQ"
+  : "PCT";
+// BQ roster maximum for the women's divisions (Women's 8.4, Youth 33)
+export const qldMaxPlayers = (division, qld) =>
+  (qld && (division==="AWC" || division==="AYWC")) ? 14 : null;
 
 export async function callApi(payload) {
   const res = await fetch("/api/create-sheet", {

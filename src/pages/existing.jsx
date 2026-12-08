@@ -30,7 +30,7 @@ export default function ExistingTracker() {
       const data = await callApi({ action:"listTeams", sheetUrl });
       setInfo(data);
       setTeamName(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
-      setLadderSystem(data.ladderSystem || defaultLadderSystem(data.division));
+      setLadderSystem(data.ladderSystem || defaultLadderSystem(data.division, data.qldNorms));
       setFinalsTeams(f => Math.min(f, data.teams.length));
     } catch(err) {
       setInfo(null); setLoadErr(err.message);
@@ -65,6 +65,17 @@ export default function ExistingTracker() {
     } finally { setBusy(""); }
   };
 
+  const enableAutoUpdate = async () => {
+    setBusy("auto"); setLadderMsg(null);
+    try {
+      await callApi({ action:"enableAutoUpdate", sheetUrl });
+      setLadderMsg({ok:true,text:"✅ Auto-update is on and the ladder has been recalculated."});
+      await load(true);
+    } catch(err) {
+      setLadderMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
   const addLadder = async () => {
     setBusy("ladder"); setLadderMsg(null);
     try {
@@ -96,7 +107,7 @@ export default function ExistingTracker() {
 
         {info && (
           <div style={{marginTop:14,fontSize:"0.84rem",color:"#c8d8e8",lineHeight:1.8}}>
-            <strong style={{color:"#c8a84b"}}>{info.tournamentName}</strong> · {info.division} · max {info.maxPlayers} players per team
+            <strong style={{color:"#c8a84b"}}>{info.tournamentName}</strong> · {info.division}{info.qldNorms ? " · QLD State Titles (BQ norms)" : ""} · max {info.maxPlayers} players per team
             <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6}}>
               {info.teams.map(t=>(
                 <span key={t.name} style={{background:"rgba(200,168,75,0.08)",border:"1px solid rgba(200,168,75,0.2)",borderRadius:6,padding:"2px 10px",fontSize:"0.76rem"}}>
@@ -175,8 +186,19 @@ export default function ExistingTracker() {
           <div style={sec}>
             <div style={secT}>🏆 Ladder</div>
             {info.hasLadder ? (
-              <div style={{fontSize:"0.84rem",color:"#8fa8c8"}}>
+              <div style={{fontSize:"0.84rem",color:"#8fa8c8",lineHeight:1.7}}>
                 This tracker already has a Ladder ({LADDER_SYSTEMS[info.ladderSystem]}). Enter results on its 📝 Results tab.
+                <div style={{marginTop:8}}>
+                  Auto-update:{" "}
+                  {info.autoUpdate===true  && <strong style={{color:"#a8e0b8"}}>On</strong>}
+                  {info.autoUpdate===false && <strong style={{color:"#f08080"}}>Off - the ladder won't change when results are entered</strong>}
+                  {info.autoUpdate===null  && <strong style={{color:"#c8a84b"}}>Unknown</strong>}
+                </div>
+                {info.autoUpdate!==true && (
+                  <button style={{...btn(),marginTop:12}} disabled={busy==="auto"} onClick={enableAutoUpdate}>
+                    {busy==="auto" ? "Switching on…" : "🔄 Turn On Auto-Update & Recalculate"}
+                  </button>
+                )}
               </div>
             ) : (
               <>
