@@ -46,6 +46,7 @@ function listTrackerTeams(data) {
   return {
     tournamentName: cfg.tournamentName,
     division:       cfg.division,
+    divisionLabel:  divisionLabel(cfg.division, cfg.womensDiv),
     qldNorms:       !!cfg.qldNorms,
     maxPlayers:     getMaxPlayers(cfg.division, cfg.qldNorms),
     hasLadder:      !!ss.getSheetByName(LADDER_SHEET),
@@ -84,7 +85,7 @@ function addPlayersToSheet(data) {
     var max=getMaxPlayers(division, cfg.qldNorms);
     if(existing+players.length>max){
       throw new Error(team.name+" has "+existing+" players. Adding "+players.length+
-        " would exceed the "+division+" maximum of "+max+".");
+        " would exceed the "+divisionLabel(division, cfg.womensDiv)+" maximum of "+max+".");
     }
 
     var cols=getGameColumns(division);
@@ -120,7 +121,7 @@ function addPlayersToSheet(data) {
 
     // STATUS formulas for the new rows only; existing rows are untouched
     applyStatusFormulas(sh,players,games,cols,division,cfg.startDate,getDivisionTiers(division),
-      TEAM_ROSTER_COLS,GAME_COLS,startRow,n,!!cfg.qldNorms);
+      TEAM_ROSTER_COLS,GAME_COLS,startRow,n,!!cfg.qldNorms,cfg.womensDiv||null);
 
     // Redraw borders and colour rules over the whole, larger roster
     sh.getRange(TEAM_FIRST_ROW,1,total,totalCols).setBorder(false,false,false,false,false,false);
@@ -161,7 +162,7 @@ function addLadderToSheet(data) {
     ss.getSheets().forEach(function(sh){ if(sh.getName().indexOf("📋 Instructions")===0) instr=sh; });
     if(instr){
       instr.getRange(1,1,instr.getMaxRows(),instr.getMaxColumns()).breakApart();
-      buildInstructionsSheet(instr,cfg.division,cfg.tournamentName,cfg.ladderSystem,!!cfg.qldNorms);
+      buildInstructionsSheet(instr,cfg.division,cfg.tournamentName,cfg.ladderSystem,!!cfg.qldNorms,cfg.womensDiv||null);
       var pos=instr.getIndex();
       ss.setActiveSheet(ladderSheet);  ss.moveActiveSheet(pos+1);
       ss.setActiveSheet(resultsSheet); ss.moveActiveSheet(pos+2);

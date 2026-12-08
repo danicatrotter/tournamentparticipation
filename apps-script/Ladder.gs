@@ -71,8 +71,21 @@ var LADDER_SYSTEMS = {
   BQ:  "QLD State Titles (head-to-head, runs allowed)",
 };
 
-function getRegulationInnings(division) {
-  return division==="LL" ? 6 : 7;
+// womensDiv: 2 for QLD Women's Division 2 (6 innings, BQ Women's 25.2)
+function getRegulationInnings(division, womensDiv) {
+  return (division==="LL"||(division==="AWC"&&womensDiv===2)) ? 6 : 7;
+}
+
+// Division name for titles: QLD Women's State Titles are split into Division 1 and 2
+function divisionLabel(division, womensDiv) {
+  if(division==="AWC"&&(womensDiv===1||womensDiv===2)) return "Women's Div "+womensDiv;
+  return division;
+}
+
+// cfg.womensDiv is only valid for AWC with QLD State Titles ticked
+function getWomensDiv(division, qld, value) {
+  if(!(qld&&division==="AWC")) return null;
+  return Number(value)===2 ? 2 : 1;
 }
 
 function isLittleLeagueDivision(division) {
@@ -514,7 +527,7 @@ function expectedPoolGames(teams) {
 // autoUpdate: true when called from the edit trigger (so it is on); otherwise checked
 function updateLadder(ss, autoUpdate) {
   var cfg=readConfig(ss);
-  var reg=getRegulationInnings(cfg.division);
+  var reg=getRegulationInnings(cfg.division, cfg.womensDiv);
   var system=storedLadderSystem(cfg);
   var teamNames=(cfg.teams||[]).map(function(t){ return t.name; });
   var games=readResults(ss);
@@ -549,7 +562,7 @@ function resultsHelpText(system, reg) {
 function buildResultsSheet(sh, cfg) {
   var FONT="Open Sans", HB="#1a3a5c", H3="#4a90c4", WHITE="#ffffff", PALE="#f0f4f8";
   var teamNames=cfg.teams.map(function(t){ return t.name; });
-  var reg=getRegulationInnings(cfg.division);
+  var reg=getRegulationInnings(cfg.division, cfg.womensDiv);
   var system=getLadderSystem(cfg);
   var days=(cfg.teams[0]&&cfg.teams[0].days)||[];
   var dayLabels=days.map(function(d,i){ return "Day "+(i+1)+" - "+d.label; });
@@ -559,7 +572,7 @@ function buildResultsSheet(sh, cfg) {
 
   sh.clear();
 
-  sh.getRange(1,1,1,C).merge().setValue("📝 Pool Play Results - "+cfg.tournamentName+" ("+cfg.division+")")
+  sh.getRange(1,1,1,C).merge().setValue("📝 Pool Play Results - "+cfg.tournamentName+" ("+divisionLabel(cfg.division, cfg.womensDiv)+")")
     .setBackground(HB).setFontColor("#c8a84b").setFontFamily(FONT).setFontSize(12)
     .setFontWeight("bold").setVerticalAlignment("middle");
   sh.getRange(2,1,1,C).merge().setValue(resultsHelpText(system, reg))
@@ -688,7 +701,7 @@ function writeLadder(sh, ladder, cfg, reg, system, entered, autoUpdate) {
   sh.setConditionalFormatRules([]);
 
   var stamp=Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "d MMM yyyy h:mm a");
-  sh.getRange(1,1,1,C).merge().setValue("🏆 "+cfg.tournamentName+" ("+cfg.division+") - Pool Play Ladder")
+  sh.getRange(1,1,1,C).merge().setValue("🏆 "+cfg.tournamentName+" ("+divisionLabel(cfg.division, cfg.womensDiv)+") - Pool Play Ladder")
     .setBackground(HB).setFontColor(GOLD).setFontFamily(FONT).setFontSize(13)
     .setFontWeight("bold").setVerticalAlignment("middle");
   var progress="Games entered: "+entered+" of "+expected+
@@ -775,8 +788,8 @@ function writeLadder(sh, ladder, cfg, reg, system, entered, autoUpdate) {
 
 // ── Instructions section (appended to the Instructions tab) ───────────────────
 // write(label, text, bold) / blank() / heading(text) are the Instructions tab helpers.
-function writeLadderInstructions(write, blank, heading, division, system, qld) {
-  var reg=getRegulationInnings(division);
+function writeLadderInstructions(write, blank, heading, division, system, qld, womensDiv) {
+  var reg=getRegulationInnings(division, womensDiv);
   heading("LADDER & FINALS SEEDING - "+LADDER_SYSTEMS[system].toUpperCase());
   if(qld&&system!=="BQ"){
     write("QLD State Titles","BQ Technical Norms apply first. For this division they do not change the ranking rules, so the rules below apply.",true);

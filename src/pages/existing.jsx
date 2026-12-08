@@ -107,7 +107,7 @@ export default function ExistingTracker() {
 
         {info && (
           <div style={{marginTop:14,fontSize:"0.84rem",color:"#c8d8e8",lineHeight:1.8}}>
-            <strong style={{color:"#c8a84b"}}>{info.tournamentName}</strong> · {info.division}{info.qldNorms ? " · QLD State Titles (BQ norms)" : ""} · max {info.maxPlayers} players per team
+            <strong style={{color:"#c8a84b"}}>{info.tournamentName}</strong> · {info.divisionLabel || info.division}{info.qldNorms ? " · QLD State Titles (BQ norms)" : ""} · max {info.maxPlayers} players per team
             <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6}}>
               {info.teams.map(t=>(
                 <span key={t.name} style={{background:"rgba(200,168,75,0.08)",border:"1px solid rgba(200,168,75,0.2)",borderRadius:6,padding:"2px 10px",fontSize:"0.76rem"}}>
