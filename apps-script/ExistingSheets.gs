@@ -48,7 +48,8 @@ function listTrackerTeams(data) {
     division:       cfg.division,
     maxPlayers:     getMaxPlayers(cfg.division),
     hasLadder:      !!ss.getSheetByName(LADDER_SHEET),
-    ladderSystem:   getLadderSystem(cfg),
+    ladderSystem:   ss.getSheetByName(LADDER_SHEET) ? storedLadderSystem(cfg) : getDefaultLadderSystem(cfg.division),
+    autoUpdate:     ss.getSheetByName(LADDER_SHEET) ? hasLadderTrigger(ss) : null,
     teams: (cfg.teams||[]).map(function(t){
       var sh=ss.getSheetByName(t.name);
       return { name:t.name, players: sh ? countRosterRows(sh) : null };
@@ -153,7 +154,6 @@ function addLadderToSheet(data) {
     var resultsSheet=ss.insertSheet(RESULTS_SHEET);
     buildResultsSheet(resultsSheet,cfg);
     SpreadsheetApp.flush();
-    updateLadder(ss);
 
     // Rebuild the Instructions tab so it includes the ladder section
     var instr=null;
@@ -171,7 +171,21 @@ function addLadderToSheet(data) {
   }
 
   var triggerOk=true;
-  try{ installLadderTrigger(ss); }
+  try{ ensureLadderTrigger(ss); }
   catch(e){ triggerOk=false; Logger.log("Ladder trigger not installed: "+e.message); }
+  updateLadder(ss);
   return { url:ss.getUrl(), autoUpdate:triggerOk, ladderSystem:cfg.ladderSystem };
+}
+
+// ── enableAutoUpdate ──────────────────────────────────────────────────────────
+// Switch the ladder's auto-update back on (e.g. for a sheet created before the
+// trigger permission was granted) and recalculate straight away.
+function enableAutoUpdate(data) {
+  var ss=openTracker(data.sheetUrl);
+  if(!ss.getSheetByName(LADDER_SHEET)) throw new Error("This tracker has no Ladder yet. Add one first.");
+  ensureLadderTrigger(ss);
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { updateLadder(ss, true); } finally { lock.releaseLock(); }
+  return { autoUpdate:true };
 }

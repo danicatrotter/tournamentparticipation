@@ -65,6 +65,17 @@ export default function ExistingTracker() {
     } finally { setBusy(""); }
   };
 
+  const enableAutoUpdate = async () => {
+    setBusy("auto"); setLadderMsg(null);
+    try {
+      await callApi({ action:"enableAutoUpdate", sheetUrl });
+      setLadderMsg({ok:true,text:"✅ Auto-update is on and the ladder has been recalculated."});
+      await load(true);
+    } catch(err) {
+      setLadderMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
   const addLadder = async () => {
     setBusy("ladder"); setLadderMsg(null);
     try {
@@ -175,8 +186,19 @@ export default function ExistingTracker() {
           <div style={sec}>
             <div style={secT}>🏆 Ladder</div>
             {info.hasLadder ? (
-              <div style={{fontSize:"0.84rem",color:"#8fa8c8"}}>
+              <div style={{fontSize:"0.84rem",color:"#8fa8c8",lineHeight:1.7}}>
                 This tracker already has a Ladder ({LADDER_SYSTEMS[info.ladderSystem]}). Enter results on its 📝 Results tab.
+                <div style={{marginTop:8}}>
+                  Auto-update:{" "}
+                  {info.autoUpdate===true  && <strong style={{color:"#a8e0b8"}}>On</strong>}
+                  {info.autoUpdate===false && <strong style={{color:"#f08080"}}>Off - the ladder won't change when results are entered</strong>}
+                  {info.autoUpdate===null  && <strong style={{color:"#c8a84b"}}>Unknown</strong>}
+                </div>
+                {info.autoUpdate!==true && (
+                  <button style={{...btn(),marginTop:12}} disabled={busy==="auto"} onClick={enableAutoUpdate}>
+                    {busy==="auto" ? "Switching on…" : "🔄 Turn On Auto-Update & Recalculate"}
+                  </button>
+                )}
               </div>
             ) : (
               <>

@@ -14,6 +14,7 @@ function doPost(e) {
     if(data.action==="listTeams")       result=listTrackerTeams(data);
     else if(data.action==="addPlayers") result=addPlayersToSheet(data);
     else if(data.action==="addLadder")  result=addLadderToSheet(data);
+    else if(data.action==="enableAutoUpdate") result=enableAutoUpdate(data);
     else                                result={ url:createTournamentSheet(data) };
     result.ok=true;
     output.setContent(JSON.stringify(result));
@@ -21,6 +22,15 @@ function doPost(e) {
     output.setContent(JSON.stringify({ ok:false, error:err.message }));
   }
   return output;
+}
+
+// Run this once from the Apps Script editor (select it, click Run, allow access)
+// after deploying a version that adds new permissions. A web app running as
+// you cannot ask for new permissions by itself, so without this the ladder's
+// auto-update trigger cannot be created.
+function authorizeTriggers() {
+  var n=ScriptApp.getProjectTriggers().length;
+  Logger.log("Trigger permission granted. This project has "+n+" trigger(s).");
 }
 
 function doGet(e) {
@@ -177,8 +187,6 @@ function createTournamentSheet(data) {
   var resultsSheet=ss.insertSheet(RESULTS_SHEET);
   buildResultsSheet(resultsSheet,cfg);
   SpreadsheetApp.flush();
-  updateLadder(ss);
-  SpreadsheetApp.flush();
 
   teams.forEach(function(team){
     var teamDays=team.days||[];
@@ -203,6 +211,7 @@ function createTournamentSheet(data) {
   // and the "Recalculate ladder" link on the Ladder tab still works.
   try{ installLadderTrigger(ss); }
   catch(e){ Logger.log("Ladder trigger not installed: "+e.message); }
+  updateLadder(ss); // after the trigger, so the Ladder tab shows whether auto-update is on
 
   if(email){
     DriveApp.getFileById(spreadsheetId).addEditor(email);

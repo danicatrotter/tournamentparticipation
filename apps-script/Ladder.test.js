@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "Ladder.gs"), "utf8"), ctx);
-const { computeLadder, getRegulationInnings, inningsToOuts, getDefaultLadderSystem } = ctx;
+const { computeLadder, getRegulationInnings, inningsToOuts, getDefaultLadderSystem, storedLadderSystem, readResults } = ctx;
 
 // g("A 5-3 B") => home A scored 5, away B scored 3.
 // Optional innings batted: "A 5-3 B 8" (both teams) or "A 5-3 B 5/6" (home 5, away 6).
@@ -267,4 +267,47 @@ test("PCT: head-to-head is ignored", () => {
 test("PCT: no games yet -> no coin toss flags", () => {
   const res = computeLadder(["A", "B"], [], 7, "PCT");
   assert.ok(res.rows.every((r) => !r.unresolved && r.note === "No games played yet"));
+});
+
+// ── Sheets made by the first ladder version ──────────────────────────────────
+
+// Minimal stand-in for a spreadsheet with a Results tab
+const fakeSS = (header, rows) => ({
+  getSheetByName: () => ({
+    getLastRow: () => 3 + rows.length,
+    getRange: (r) => ({ getValues: () => (r === 3 ? [header] : rows) }),
+  }),
+});
+
+test("first-version trackers keep Little League rules; new ones use what was chosen", () => {
+  assert.equal(storedLadderSystem({ division: "AYWC" }), "LL");
+  assert.equal(storedLadderSystem({ division: "AYWC", ladderSystem: "PCT" }), "PCT");
+  assert.equal(storedLadderSystem({ division: "LL", ladderSystem: "LL" }), "LL");
+});
+
+test("first-version Results layout (8 columns) is read correctly", () => {
+  const header = ["Game","Day","Home Team","Runs","Away Team","Runs","Innings (extra only)","Check","",""];
+  const rows = [
+    [1, "Day 1 - Tuesday", "Bris South", 13, "Bris North", 2, "", "✓", "", ""],
+    [2, "", "Bris North", 3, "Bris South", 3, 9, "✓", "", ""],
+    [3, "", "", "", "", "", "", "", "", ""],
+  ];
+  const games = plain(readResults(fakeSS(header, rows)));
+  assert.equal(games.length, 2);
+  assert.deepEqual(games[0], { home: "Bris South", away: "Bris North", hr: 13, ar: 2, homeInn: "", awayInn: "", noResult: false });
+  assert.equal(games[1].homeInn, 9);
+  assert.equal(games[1].awayInn, 9); // one extra-innings value applies to both teams
+});
+
+test("current Results layout (10 columns) reads innings per team and No Result", () => {
+  const header = ["Game","Day","Home Team","Runs","Away Team","Runs","Home Inn Batted","Away Inn Batted","No Result","Check"];
+  const rows = [
+    [1, "", "A", 4, "B", 3, 6, "", false, "✓"],
+    [2, "", "A", "", "B", "", "", "", true, "⊘ No result"],
+  ];
+  const games = plain(readResults(fakeSS(header, rows)));
+  assert.equal(games.length, 2);
+  assert.equal(games[0].homeInn, 6);
+  assert.equal(games[0].awayInn, "");
+  assert.equal(games[1].noResult, true);
 });

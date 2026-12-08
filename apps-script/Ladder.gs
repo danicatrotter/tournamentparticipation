@@ -65,8 +65,15 @@ function getDefaultLadderSystem(division) {
   return isLittleLeagueDivision(division) ? "LL" : "PCT";
 }
 
+// For a NEW tracker: the chosen rule set, or the division's default
 function getLadderSystem(cfg) {
   return LADDER_SYSTEMS[cfg.ladderSystem] ? cfg.ladderSystem : getDefaultLadderSystem(cfg.division);
+}
+
+// For an EXISTING tracker: the rule set it was created with. Trackers made by
+// the first ladder version stored no rule set and always used Little League.
+function storedLadderSystem(cfg) {
+  return LADDER_SYSTEMS[cfg.ladderSystem] ? cfg.ladderSystem : "LL";
 }
 
 // ── Ranking core (pure) ───────────────────────────────────────────────────────
@@ -337,15 +344,19 @@ function readResults(ss) {
   if(!sh) return games;
   var last=sh.getLastRow();
   if(last<RESULTS_FIRST_ROW) return games;
+  // First-version Results tabs have 8 columns: one "Innings (extra only)"
+  // column for both teams, then Check. No "No Result" column.
+  var header=sh.getRange(3,1,1,RESULTS_COLS).getValues()[0];
+  var legacy=String(header[7]).trim()==="Check";
   var vals=sh.getRange(RESULTS_FIRST_ROW,1,last-RESULTS_FIRST_ROW+1,RESULTS_COLS).getValues();
   vals.forEach(function(r){
     var home=String(r[2]).trim(), away=String(r[4]).trim();
-    var noResult=(r[8]===true);
+    var noResult=!legacy&&(r[8]===true);
     var hr=toRuns(r[3]), ar=toRuns(r[5]);
     if(!home||!away) return;
     if(!noResult&&(hr===null||ar===null)) return;
     games.push({home:home, away:away, hr:hr||0, ar:ar||0,
-                homeInn:r[6], awayInn:r[7], noResult:noResult});
+                homeInn:r[6], awayInn:legacy ? r[6] : r[7], noResult:noResult});
   });
   return games;
 }
@@ -356,14 +367,16 @@ function expectedPoolGames(teams) {
   return Math.ceil(total/2);
 }
 
-function updateLadder(ss) {
+// autoUpdate: true when called from the edit trigger (so it is on); otherwise checked
+function updateLadder(ss, autoUpdate) {
   var cfg=readConfig(ss);
   var reg=getRegulationInnings(cfg.division);
-  var system=getLadderSystem(cfg);
+  var system=storedLadderSystem(cfg);
   var teamNames=(cfg.teams||[]).map(function(t){ return t.name; });
   var games=readResults(ss);
   var ladder=computeLadder(teamNames, games, reg, system);
-  writeLadder(ss.getSheetByName(LADDER_SHEET), ladder, cfg, reg, system, games.length);
+  if(autoUpdate===undefined) autoUpdate=hasLadderTrigger(ss);
+  writeLadder(ss.getSheetByName(LADDER_SHEET), ladder, cfg, reg, system, games.length, autoUpdate);
 }
 
 // ── Results sheet ─────────────────────────────────────────────────────────────
@@ -503,7 +516,8 @@ function ladderInfoText(system, reg) {
     reg+" per game, more for extra innings)";
 }
 
-function writeLadder(sh, ladder, cfg, reg, system, entered) {
+// autoUpdate: true / false / null (unknown)
+function writeLadder(sh, ladder, cfg, reg, system, entered, autoUpdate) {
   var FONT="Open Sans", HB="#1a3a5c", H3="#4a90c4", WHITE="#ffffff", PALE="#f0f4f8";
   var QUAL="#fff4d6", GOLD="#c8a84b";
   var cols=ladderColumns(system), C=cols.length;
@@ -573,6 +587,12 @@ function writeLadder(sh, ladder, cfg, reg, system, entered) {
       .setFontColor("#cc0000").setFontFamily(FONT).setFontSize(9).setFontWeight("bold").setWrap(true);
     row++;
   }
+  if(autoUpdate!==true){ // off, or cannot be confirmed (no trigger permission)
+    sh.getRange(row,1,1,C).merge()
+      .setValue("⚠️ Auto-update is OFF for this sheet. Click 🔄 Recalculate ladder below after entering results - it also switches auto-update back on.")
+      .setBackground("#ffcccc").setFontColor("#cc0000").setFontFamily(FONT).setFontSize(9).setFontWeight("bold").setWrap(true);
+    row++;
+  }
   if(entered<expected){
     sh.getRange(row,1,1,C).merge()
       .setValue("Provisional: "+(expected-entered)+" pool game(s) still to be entered.")
@@ -627,6 +647,33 @@ function writeLadderInstructions(write, blank, heading, division, system) {
 // installs an edit trigger on it. Apps Script allows 20 triggers per user per
 // script, so the oldest ladder trigger is removed when the limit is near.
 
+// true / false, or null if the script is not allowed to read triggers
+function hasLadderTrigger(ss) {
+  try {
+    var id=ss.getId();
+    return ScriptApp.getProjectTriggers().some(function(t){
+      return t.getHandlerFunction()===LADDER_HANDLER && t.getTriggerSourceId()===id;
+    });
+  } catch(e) {
+    return null;
+  }
+}
+
+// Install the edit trigger unless this sheet already has one. Throws a clear
+// error when the script has not been given permission to manage triggers.
+function ensureLadderTrigger(ss) {
+  var has;
+  try { has=hasLadderTrigger(ss); } catch(e) { has=null; }
+  if(has) return true;
+  try {
+    installLadderTrigger(ss);
+  } catch(e) {
+    throw new Error("Auto-update could not be switched on: the script needs permission to manage triggers. "+
+      "In the Apps Script editor, choose the function authorizeTriggers, click Run and allow access. ("+e.message+")");
+  }
+  return true;
+}
+
 function installLadderTrigger(ss) {
   var props=PropertiesService.getScriptProperties();
   var all=ScriptApp.getProjectTriggers();
@@ -651,7 +698,7 @@ function onLadderEdit(e) {
   if(e.range.getSheet().getName()!==RESULTS_SHEET) return;
   var lock=LockService.getScriptLock();
   if(!lock.tryLock(30000)) return;
-  try { updateLadder(e.source); }
+  try { updateLadder(e.source, true); }
   finally { lock.releaseLock(); }
 }
 
@@ -661,10 +708,14 @@ function refreshLadderPage(id) {
   try {
     var ss=SpreadsheetApp.openById(id);
     if(!ss.getSheetByName(CONFIG_SHEET)||!ss.getSheetByName(LADDER_SHEET)) throw new Error("Not a tournament tracker.");
+    // Repair auto-update if it is off, then recalculate
+    var autoMsg="Auto-update is on.";
+    try { ensureLadderTrigger(ss); }
+    catch(e) { autoMsg="⚠️ "+e.message; }
     var lock=LockService.getScriptLock();
     lock.waitLock(30000);
     try { updateLadder(ss); } finally { lock.releaseLock(); }
-    msg="✅ Ladder updated. You can close this tab and return to your spreadsheet.";
+    msg="✅ Ladder updated. "+autoMsg+" You can close this tab and return to your spreadsheet.";
   } catch(err) {
     msg="❌ Could not update the ladder: "+err.message;
   }
