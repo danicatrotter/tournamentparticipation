@@ -26,7 +26,17 @@ Google Sheet.
   official-result runs and innings, entered per team; games not finished with
   full innings revert to the last completed inning; a run-cap half-inning rolls
   back to the last completed inning. Full text: `docs/points-percentage-ladder.md`.
-- Both: a game ticked "No Result" (abandoned, no official result) is excluded.
+- **BQ** (default for AWC/AYWC when QLD State Titles is ticked): points, then
+  head-to-head, fewest runs allowed between the tied teams, runs allowed vs the
+  highest-ranked teams; points % first if any game was abandoned.
+- All: a game ticked "No Result" (abandoned, no official result) is excluded.
+
+## Queensland State Titles (`cfg.qldNorms`)
+
+A form tickbox. BQ Technical Norms apply first, then Australian norms. For AWC:
+14-player roster; players 17+ use the Open table (max 120, 106+ = 5 days); the
+pitcher/catcher rule applies to under 18s only. For AYWC: 14-player roster. LL/IL/JL/SL
+are unchanged. Full detail: `docs/qld-bq-technical-norms.md`.
 
 Divisions: LL, IL, JL, SL (Little League rules, league age) and AYC U16, AYC U18,
 AWC, AYWC (Australian / WBSC technical norms, actual age).

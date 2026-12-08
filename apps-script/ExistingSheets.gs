@@ -46,9 +46,10 @@ function listTrackerTeams(data) {
   return {
     tournamentName: cfg.tournamentName,
     division:       cfg.division,
-    maxPlayers:     getMaxPlayers(cfg.division),
+    qldNorms:       !!cfg.qldNorms,
+    maxPlayers:     getMaxPlayers(cfg.division, cfg.qldNorms),
     hasLadder:      !!ss.getSheetByName(LADDER_SHEET),
-    ladderSystem:   ss.getSheetByName(LADDER_SHEET) ? storedLadderSystem(cfg) : getDefaultLadderSystem(cfg.division),
+    ladderSystem:   ss.getSheetByName(LADDER_SHEET) ? storedLadderSystem(cfg) : getDefaultLadderSystem(cfg.division, cfg.qldNorms),
     autoUpdate:     ss.getSheetByName(LADDER_SHEET) ? hasLadderTrigger(ss) : null,
     teams: (cfg.teams||[]).map(function(t){
       var sh=ss.getSheetByName(t.name);
@@ -80,7 +81,7 @@ function addPlayersToSheet(data) {
     });
 
     var existing=countRosterRows(sh);
-    var max=getMaxPlayers(division);
+    var max=getMaxPlayers(division, cfg.qldNorms);
     if(existing+players.length>max){
       throw new Error(team.name+" has "+existing+" players. Adding "+players.length+
         " would exceed the "+division+" maximum of "+max+".");
@@ -119,7 +120,7 @@ function addPlayersToSheet(data) {
 
     // STATUS formulas for the new rows only; existing rows are untouched
     applyStatusFormulas(sh,players,games,cols,division,cfg.startDate,getDivisionTiers(division),
-      TEAM_ROSTER_COLS,GAME_COLS,startRow,n);
+      TEAM_ROSTER_COLS,GAME_COLS,startRow,n,!!cfg.qldNorms);
 
     // Redraw borders and colour rules over the whole, larger roster
     sh.getRange(TEAM_FIRST_ROW,1,total,totalCols).setBorder(false,false,false,false,false,false);
@@ -145,7 +146,7 @@ function addLadderToSheet(data) {
   try {
     var cfg=readConfig(ss);
     cfg.finalsTeams=Math.max(0,Math.min(Number(data.finalsTeams)||0,(cfg.teams||[]).length));
-    cfg.ladderSystem=getLadderSystem({division:cfg.division, ladderSystem:data.ladderSystem});
+    cfg.ladderSystem=getLadderSystem({division:cfg.division, ladderSystem:data.ladderSystem, qldNorms:cfg.qldNorms});
     cfg.spreadsheetId=ss.getId();
     try{ cfg.webAppUrl=ScriptApp.getService().getUrl()||""; }catch(e){ cfg.webAppUrl=""; }
     writeConfig(ss,cfg);
@@ -160,7 +161,7 @@ function addLadderToSheet(data) {
     ss.getSheets().forEach(function(sh){ if(sh.getName().indexOf("📋 Instructions")===0) instr=sh; });
     if(instr){
       instr.getRange(1,1,instr.getMaxRows(),instr.getMaxColumns()).breakApart();
-      buildInstructionsSheet(instr,cfg.division,cfg.tournamentName,cfg.ladderSystem);
+      buildInstructionsSheet(instr,cfg.division,cfg.tournamentName,cfg.ladderSystem,!!cfg.qldNorms);
       var pos=instr.getIndex();
       ss.setActiveSheet(ladderSheet);  ss.moveActiveSheet(pos+1);
       ss.setActiveSheet(resultsSheet); ss.moveActiveSheet(pos+2);
