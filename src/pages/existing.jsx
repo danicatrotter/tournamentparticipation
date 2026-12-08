@@ -22,6 +22,7 @@ export default function ExistingTracker() {
   const [finalsTeams, setFinalsTeams] = useState(4);
   const [ladderSystem,setLadderSystem]= useState("LL");
   const [ladderMsg,   setLadderMsg]   = useState(null);
+  const [newFinals,   setNewFinals]   = useState(0);    // finals teams on a tracker that has a ladder
 
   const load = async (keepMessages=false) => {
     setBusy("load"); setLoadErr("");
@@ -32,6 +33,7 @@ export default function ExistingTracker() {
       setTeamName(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
       setLadderSystem(data.ladderSystem || defaultLadderSystem(data.division, data.qldNorms));
       setFinalsTeams(f => Math.min(f, data.teams.length));
+      setNewFinals(data.finalsTeams || 0);
     } catch(err) {
       setInfo(null); setLoadErr(err.message);
     } finally { setBusy(""); }
@@ -70,6 +72,19 @@ export default function ExistingTracker() {
     try {
       await callApi({ action:"enableAutoUpdate", sheetUrl });
       setLadderMsg({ok:true,text:"✅ Auto-update is on and the ladder has been recalculated."});
+      await load(true);
+    } catch(err) {
+      setLadderMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
+  const saveFinals = async () => {
+    setBusy("finals"); setLadderMsg(null);
+    try {
+      const data = await callApi({ action:"setFinalsTeams", sheetUrl, finalsTeams:newFinals });
+      setLadderMsg({ok:true,text: data.finalsTeams
+        ? `✅ Top ${data.finalsTeams} now advance to finals. The Ladder's highlighting and seeding list have been updated.`
+        : "✅ Finals teams cleared. The Ladder no longer highlights or seeds any teams."});
       await load(true);
     } catch(err) {
       setLadderMsg({ok:false,text:err.message});
@@ -199,6 +214,20 @@ export default function ExistingTracker() {
                     {busy==="auto" ? "Switching on…" : "🔄 Turn On Auto-Update & Recalculate"}
                   </button>
                 )}
+                <div style={{marginTop:16}}>
+                  <label style={lbl}>Teams Advancing to Finals</label>
+                  <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                    <input style={{...inp,width:90}} type="number" min={0} max={info.teams.length} value={newFinals}
+                      onChange={e=>setNewFinals(Math.max(0,Math.min(info.teams.length,Number(e.target.value)||0)))}/>
+                    <button style={{...btn(),whiteSpace:"nowrap"}}
+                      disabled={busy==="finals"||newFinals===(info.finalsTeams||0)} onClick={saveFinals}>
+                      {busy==="finals" ? "Saving…" : "💾 Save"}
+                    </button>
+                  </div>
+                  <div style={sub}>
+                    Currently {info.finalsTeams ? `top ${info.finalsTeams}` : "not set"}. Saving recalculates the Ladder: the top teams are highlighted and listed as finals seeds. 0 = no finals line.
+                  </div>
+                </div>
               </div>
             ) : (
               <>

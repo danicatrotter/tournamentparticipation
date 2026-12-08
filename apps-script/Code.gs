@@ -15,6 +15,7 @@ function doPost(e) {
     else if(data.action==="addPlayers") result=addPlayersToSheet(data);
     else if(data.action==="addLadder")  result=addLadderToSheet(data);
     else if(data.action==="enableAutoUpdate") result=enableAutoUpdate(data);
+    else if(data.action==="setFinalsTeams")   result=setFinalsTeams(data);
     else                                result={ url:createTournamentSheet(data) };
     result.ok=true;
     output.setContent(JSON.stringify(result));

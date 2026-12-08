@@ -5,6 +5,7 @@
 //                colour rules and borders, as if they had been there from the start
 //   addLadder  - add the Results + Ladder tabs to a tracker created before
 //                the ladder existed
+//   setFinalsTeams - change how many teams advance to finals
 // ═══════════════════════════════════════════════════════════════════════
 
 var TEAM_FIRST_ROW   = 4;
@@ -52,6 +53,7 @@ function listTrackerTeams(data) {
     hasLadder:      !!ss.getSheetByName(LADDER_SHEET),
     ladderSystem:   ss.getSheetByName(LADDER_SHEET) ? storedLadderSystem(cfg) : getDefaultLadderSystem(cfg.division, cfg.qldNorms),
     autoUpdate:     ss.getSheetByName(LADDER_SHEET) ? hasLadderTrigger(ss) : null,
+    finalsTeams:    Number(cfg.finalsTeams)||0,
     teams: (cfg.teams||[]).map(function(t){
       var sh=ss.getSheetByName(t.name);
       return { name:t.name, players: sh ? countRosterRows(sh) : null };
@@ -190,4 +192,27 @@ function enableAutoUpdate(data) {
   lock.waitLock(30000);
   try { updateLadder(ss, true); } finally { lock.releaseLock(); }
   return { autoUpdate:true };
+}
+
+// ── setFinalsTeams ────────────────────────────────────────────────────────────
+// Change how many teams advance to finals, then redraw the Ladder (highlighting
+// and the finals seeding list).
+function setFinalsTeams(data) {
+  var ss=openTracker(data.sheetUrl);
+  if(!ss.getSheetByName(LADDER_SHEET)) throw new Error("This tracker has no Ladder yet. Add one first.");
+  var n=Number(data.finalsTeams);
+  if(!(n>=0)||Math.floor(n)!==n) throw new Error("Teams advancing to finals must be a whole number (0 or more).");
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cfg=readConfig(ss);
+    var teams=(cfg.teams||[]).length;
+    if(n>teams) throw new Error("This tracker only has "+teams+" teams.");
+    cfg.finalsTeams=n;
+    writeConfig(ss,cfg);
+    updateLadder(ss);
+  } finally {
+    lock.releaseLock();
+  }
+  return { finalsTeams:n };
 }
