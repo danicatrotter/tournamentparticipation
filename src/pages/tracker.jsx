@@ -61,6 +61,8 @@ export default function App() {
   const [finalsTeams, setFinalsTeams] = useState(4);
   const [ladderSystem,setLadderSystem]= useState(defaultLadderSystem("JL"));
   const [qldNorms,    setQldNorms]    = useState(false);
+  const [womensDiv,   setWomensDiv]   = useState(1);   // QLD Women's State Titles: Division 1 or 2
+  const showWomensDiv = qldNorms && division==="AWC";
   const [mode,        setMode]        = useState("new");  // "new" | "existing"
   const [days,        setDays]        = useState([emptyDay(0),emptyDay(1),emptyDay(2)]);
   const [teams,       setTeams]       = useState(() => [emptyTeam(3), emptyTeam(3)]);
@@ -140,7 +142,7 @@ export default function App() {
     if (!email)     { alert("Please enter your email address."); return; }
     if (!startDate) { alert("Please enter the tournament start date."); return; }
     const overMax = teams.find(t => t.players.length > maxPlayers);
-    if (overMax) { alert(`${overMax.name.trim() || "A team"} has ${overMax.players.length} players. The maximum for ${division}${qldNorms ? " (QLD State Titles)" : ""} is ${maxPlayers}.`); return; }
+    if (overMax) { alert(`${overMax.name.trim() || "A team"} has ${overMax.players.length} players. The maximum for ${showWomensDiv ? `Women's Division ${womensDiv}` : division}${qldNorms ? " (QLD State Titles)" : ""} is ${maxPlayers}.`); return; }
     setStep(2);
     try {
       const teamsPayload = teams.map((t,i) => ({
@@ -159,6 +161,7 @@ export default function App() {
       const data = await callApi({
         tournamentName:tourneyName, startDate, email, division, teams:teamsPayload,
         finalsTeams: Math.min(finalsTeams, teams.length), ladderSystem, qldNorms,
+        ...(showWomensDiv ? { womensDiv } : {}),
       });
       setSheetUrl(data.url);
       setStep(3);
@@ -166,7 +169,7 @@ export default function App() {
       setErrMsg(err.message);
       setStep(4);
     }
-  }, [tourneyName, startDate, email, division, days, teams, finalsTeams, ladderSystem, qldNorms, maxPlayers]);
+  }, [tourneyName, startDate, email, division, days, teams, finalsTeams, ladderSystem, qldNorms, maxPlayers, showWomensDiv, womensDiv]);
 
   // ── Step screens ───────────────────────────────────────────────────────────
   if (step===2) return (
@@ -224,6 +227,7 @@ export default function App() {
           setFinalsTeams(4);
           setLadderSystem(defaultLadderSystem("JL"));
           setQldNorms(false);
+          setWomensDiv(1);
           setDays([emptyDay(0),emptyDay(1),emptyDay(2)]);
           setTeams([emptyTeam(3),emptyTeam(3)]);
           setSheetUrl("");
@@ -325,6 +329,16 @@ export default function App() {
                     : "BQ norms apply first, then Australian / Little League rules. For this division BQ follows the same rules, so only the instructions change.")
                 : "Tick for BQ State Titles. BQ Technical Norms then apply first, and Australian norms cover anything BQ does not."}
             </div>
+            {showWomensDiv && (
+              <div style={{marginTop:12}}>
+                <label style={lbl}>Women's Division</label>
+                <select style={sel} value={womensDiv} onChange={e=>setWomensDiv(Number(e.target.value))}>
+                  <option value={1}>Division 1 - 15+, 7 innings or 2 hours</option>
+                  <option value={2}>Division 2 - 14+, 6 innings or 1 hr 45 min, max 6 runs an inning (innings 1-3)</option>
+                </select>
+                <div style={sub}>BQ Women's Technical Norms 12, 23-25. Pitch limits follow each player's age in both divisions.</div>
+              </div>
+            )}
           </div>
 
           <div style={{marginBottom:16}}>

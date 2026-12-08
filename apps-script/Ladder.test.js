@@ -360,3 +360,16 @@ test("BQ: nothing separates them -> unresolved, Tournament Director decides", ()
   assert.equal(row(res, "A").unresolved, true);
   assert.equal(row(res, "B").note, "⚠️ Unresolved: Tournament Director decides");
 });
+
+test("QLD Women's Division 2: 6 innings, labelled, only for AWC with QLD ticked", () => {
+  const { divisionLabel, getWomensDiv } = ctx;
+  assert.equal(getRegulationInnings("AWC", 2), 6);
+  assert.equal(getRegulationInnings("AWC", 1), 7);
+  assert.equal(getRegulationInnings("AWC"), 7);
+  assert.equal(divisionLabel("AWC", 2), "Women's Div 2");
+  assert.equal(divisionLabel("AWC", null), "AWC");
+  assert.equal(getWomensDiv("AWC", true, "2"), 2);
+  assert.equal(getWomensDiv("AWC", true, undefined), 1);
+  assert.equal(getWomensDiv("AWC", false, 2), null);
+  assert.equal(getWomensDiv("AYWC", true, 2), null);
+});
