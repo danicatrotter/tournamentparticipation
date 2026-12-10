@@ -13,7 +13,15 @@
 var TEAM_FIRST_ROW   = 4;
 var TEAM_ROSTER_COLS = 3;
 
-// Accepts a full Google Sheets link or a bare spreadsheet ID
+// The Google account this script runs as. A copy of a tracker must be shared
+// with it (Editor) before the tools and the ladder's auto-update can use it.
+function trackerAccountEmail() {
+  try { return Session.getEffectiveUser().getEmail()||""; } catch(e) { return ""; }
+}
+
+// Accepts a full Google Sheets link or a bare spreadsheet ID.
+// A copy of a tracker (File > Make a copy) still holds the original's ID in its
+// config; it is "adopted" here so its Ladder link and auto-update point at itself.
 function openTracker(sheetUrl) {
   var s=String(sheetUrl||"").trim();
   var m=s.match(/\/d\/([a-zA-Z0-9_-]+)/);
@@ -21,9 +29,23 @@ function openTracker(sheetUrl) {
   if(!/^[a-zA-Z0-9_-]{20,}$/.test(id)) throw new Error("That doesn't look like a Google Sheets link.");
   var ss;
   try { ss=SpreadsheetApp.openById(id); }
-  catch(e){ throw new Error("Could not open that sheet. Use the link of the ORIGINAL tracker (not a copy)."); }
+  catch(e){
+    var acct=trackerAccountEmail();
+    throw new Error("Could not open that sheet. If it is a copy, share it with "+(acct||"the tracker's Google account")+
+      " as Editor (Share button, top right), then click Load again.");
+  }
   if(!ss.getSheetByName(CONFIG_SHEET)) throw new Error("That sheet is not a Tournament Participation Tracker.");
+  adoptIfCopy(ss);
   return ss;
+}
+
+function adoptIfCopy(ss) {
+  var cfg=readConfig(ss), id=ss.getId();
+  if(cfg.spreadsheetId===id) return;
+  if(cfg.spreadsheetId) cfg.copiedFrom=cfg.spreadsheetId;
+  cfg.spreadsheetId=id;
+  writeConfig(ss,cfg);
+  if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss); // redraw the Recalculate link
 }
 
 // Players on a team tab = rows from row 4 down to the last row with a name or number

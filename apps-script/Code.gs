@@ -261,8 +261,11 @@ function createTournamentSheet(data) {
         "TO MAKE YOURSELF THE OWNER:\n"+
         "Open the spreadsheet, then go to File → Make a copy.\n"+
         "Your copy will be fully owned by you in your Google Drive.\n\n"+
-        "Note: the Ladder only updates automatically in the ORIGINAL sheet.\n"+
-        "Enter pool play results in the original, not in a copy.\n"+
+        "To keep the Ladder updating automatically in your copy:\n"+
+        "1. Share the copy with "+(trackerAccountEmail()||"the tracker's Google account")+" as Editor.\n"+
+        "2. On the tracker website, open Existing Tracker, paste the copy's link and click Load,\n"+
+        "   then click Turn On Auto-Update & Recalculate.\n"+
+        "Enter results in ONE sheet only (the copy or the original), not both.\n"+
         "─────────────────────────────",
     });
   }
@@ -1088,7 +1091,8 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
     "This spreadsheet was shared to your email as Editor. "+
     "To become the full owner: go to File → Make a copy. "+
     "Your copy will be fully owned by you in Google Drive.\n"+
-    "Note: the Ladder only updates automatically in this ORIGINAL sheet. Enter pool play results here, not in a copy.",PALE,DARK);row++;
+    "If you make a copy: share the copy with "+(trackerAccountEmail()||"the tracker's Google account")+" as Editor, then on the tracker website open Existing Tracker, "+
+    "load the copy's link and click Turn On Auto-Update & Recalculate. Enter results in ONE sheet only.",PALE,DARK);row++;
   blank(row);row++;
 
   sh.getRange(row,1,1,2).merge()

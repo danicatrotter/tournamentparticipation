@@ -205,7 +205,7 @@ export default function App() {
         Open the spreadsheet, then go to <strong style={{color:"#e8dcc8"}}>File → Make a copy</strong>.
         Your copy will be fully owned by you in your Google Drive and you can rename or move it as needed.
         <div style={{marginTop:8,color:"#c8a84b"}}>
-          🏆 The Ladder only updates automatically in the original sheet. Enter pool play results there, not in a copy.
+          🏆 Made a copy? Share it as Editor with the account named in your email, then use Existing Tracker → Load → Turn On Auto-Update so its Ladder updates. Enter results in one sheet only.
         </div>
       </div>
 

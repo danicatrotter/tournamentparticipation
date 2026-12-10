@@ -145,7 +145,7 @@ export default function ExistingTracker() {
             {busy==="load" ? "Loading…" : "Load"}
           </button>
         </div>
-        <div style={sub}>Use the link of the ORIGINAL tracker from your email, not a copy you made.</div>
+        <div style={sub}>Use the link of the sheet you enter results in. A copy you made works too once it is shared with the tracker's Google account as Editor - Load tells you which account.</div>
         {loadErr && <div style={errBox}>{loadErr}</div>}
 
         {info && (
