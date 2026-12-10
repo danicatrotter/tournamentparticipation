@@ -9,6 +9,7 @@ function doPost(e) {
   output.setMimeType(ContentService.MimeType.JSON);
   try {
     var data = JSON.parse(e.postData.contents);
+    checkScriptFiles();
     var result;
     // Existing-sheet tools live in ExistingSheets.gs
     if(data.action==="listTeams")       result=listTrackerTeams(data);
@@ -29,6 +30,16 @@ function doPost(e) {
     output.setContent(JSON.stringify({ ok:false, error:err.message }));
   }
   return output;
+}
+
+// The project needs all three files. A missing one otherwise shows up as a
+// cryptic "... is not defined" error, so name the file instead.
+function checkScriptFiles() {
+  var missing=[];
+  if(typeof computeLadder!=="function")    missing.push("Ladder.gs");
+  if(typeof listTrackerTeams!=="function") missing.push("ExistingSheets.gs");
+  if(missing.length) throw new Error("The Apps Script project is missing "+missing.join(" and ")+
+    ". Add it in the Apps Script editor (+ → Script), paste in the code, save, then Deploy → Manage deployments → New version.");
 }
 
 // Run this once from the Apps Script editor (select it, click Run, allow access)
