@@ -79,6 +79,13 @@ function findTeam(cfg, name) {
 // ── listTeams ─────────────────────────────────────────────────────────────────
 function listTrackerTeams(data) {
   var ss=openTracker(data.sheetUrl);
+  // Auto-update is on by default: loading a tracker switches it on if it is off
+  // (e.g. a copy, or a sheet made before the trigger permission was granted).
+  var autoError="";
+  if(ss.getSheetByName(LADDER_SHEET)&&hasLadderTrigger(ss)!==true){
+    try { ensureLadderTrigger(ss); updateLadder(ss, true); }
+    catch(e) { autoError=e.message; }
+  }
   var cfg=readConfig(ss);
   return {
     tournamentName: cfg.tournamentName,
@@ -89,6 +96,7 @@ function listTrackerTeams(data) {
     hasLadder:      !!ss.getSheetByName(LADDER_SHEET),
     ladderSystem:   ss.getSheetByName(LADDER_SHEET) ? storedLadderSystem(cfg) : getDefaultLadderSystem(cfg.division, cfg.qldNorms),
     autoUpdate:     ss.getSheetByName(LADDER_SHEET) ? hasLadderTrigger(ss) : null,
+    autoUpdateError: autoError,
     finalsTeams:    Number(cfg.finalsTeams)||0,
     teams: (cfg.teams||[]).map(function(t){
       var sh=ss.getSheetByName(t.name);
