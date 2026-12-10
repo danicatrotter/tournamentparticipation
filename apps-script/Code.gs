@@ -24,6 +24,9 @@ function doPost(e) {
     if(data.action&&data.action!=="recalculate"&&data.sheetUrl&&data.siteUrl){
       try{ syncSiteUrl(openTracker(data.sheetUrl), data.siteUrl); }catch(e){ Logger.log("Site URL not updated: "+e.message); }
     }
+    // Save pending sheet changes now, so a failure is reported here as JSON
+    // and not by Google as an HTML error page after this function returns
+    SpreadsheetApp.flush();
     result.ok=true;
     output.setContent(JSON.stringify(result));
   } catch(err) {

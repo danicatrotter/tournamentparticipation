@@ -29,12 +29,9 @@ function openTracker(sheetUrl) {
   if(!/^[a-zA-Z0-9_-]{20,}$/.test(id)) throw new Error("That doesn't look like a Google Sheets link.");
   var ss;
   try { ss=SpreadsheetApp.openById(id); }
-  catch(e){
-    var acct=trackerAccountEmail();
-    throw new Error("Could not open that sheet. If it is a copy, share it with "+(acct||"the tracker's Google account")+
-      " as Editor (Share button, top right), then click Load again.");
-  }
+  catch(e){ throw new Error("Could not open that sheet. "+shareAsEditorHint()); }
   if(!ss.getSheetByName(CONFIG_SHEET)) throw new Error("That sheet is not a Tournament Participation Tracker.");
+  checkCanEdit(ss);
   adoptIfCopy(ss);
   return ss;
 }
@@ -46,6 +43,25 @@ function adoptIfCopy(ss) {
   cfg.spreadsheetId=id;
   writeConfig(ss,cfg);
   if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss); // redraw the Recalculate link
+}
+
+function shareAsEditorHint() {
+  var acct=trackerAccountEmail();
+  return "Share it with "+(acct||"the tracker's Google account")+
+    " as Editor (Share button, top right), then click Load again.";
+}
+
+// A sheet shared view-only (e.g. "anyone with the link can view") opens fine,
+// but Google only rejects the writes when the request ends, as an HTML error
+// page. Write one unchanged cell and flush now, so the problem is reported clearly.
+function checkCanEdit(ss) {
+  try {
+    var cell=ss.getSheetByName(CONFIG_SHEET).getRange(1,1);
+    cell.setValue(cell.getValue());
+    SpreadsheetApp.flush();
+  } catch(e) {
+    throw new Error("The tracker can see this sheet but cannot edit it. "+shareAsEditorHint());
+  }
 }
 
 // Players on a team tab = rows from row 4 down to the last row with a name or number
