@@ -5,6 +5,9 @@
 //                colour rules and borders, as if they had been there from the start
 //   addLadder  - add the Results + Ladder tabs to a tracker created before
 //                the ladder existed
+//   setFinalsTeams - change how many teams advance to finals
+//   setPlayerDob   - add or fix a player's date of birth and rebuild their
+//                    STATUS formulas for the new age
 // ═══════════════════════════════════════════════════════════════════════
 
 var TEAM_FIRST_ROW   = 4;
@@ -34,6 +37,18 @@ function countRosterRows(sh) {
   return 0;
 }
 
+// [{row, surname, firstName, number, dob}] for every roster row on a team tab
+function readRoster(sh) {
+  var n=countRosterRows(sh);
+  if(!n) return [];
+  var vals=sh.getRange(TEAM_FIRST_ROW,1,n,TEAM_ROSTER_COLS).getDisplayValues();
+  var notes=sh.getRange(TEAM_FIRST_ROW,1,n,1).getNotes();
+  return vals.map(function(v,i){
+    var m=String(notes[i][0]||"").match(/DOB:(\d{4}-\d{2}-\d{2})/);
+    return { row:TEAM_FIRST_ROW+i, surname:v[0], firstName:v[1], number:v[2], dob:m ? m[1] : "" };
+  });
+}
+
 function findTeam(cfg, name) {
   for(var i=0;i<(cfg.teams||[]).length;i++){ if(cfg.teams[i].name===name) return cfg.teams[i]; }
   return null;
@@ -52,9 +67,10 @@ function listTrackerTeams(data) {
     hasLadder:      !!ss.getSheetByName(LADDER_SHEET),
     ladderSystem:   ss.getSheetByName(LADDER_SHEET) ? storedLadderSystem(cfg) : getDefaultLadderSystem(cfg.division, cfg.qldNorms),
     autoUpdate:     ss.getSheetByName(LADDER_SHEET) ? hasLadderTrigger(ss) : null,
+    finalsTeams:    Number(cfg.finalsTeams)||0,
     teams: (cfg.teams||[]).map(function(t){
       var sh=ss.getSheetByName(t.name);
-      return { name:t.name, players: sh ? countRosterRows(sh) : null };
+      return { name:t.name, players: sh ? countRosterRows(sh) : null, roster: sh ? readRoster(sh) : [] };
     }),
   };
 }
@@ -190,4 +206,73 @@ function enableAutoUpdate(data) {
   lock.waitLock(30000);
   try { updateLadder(ss, true); } finally { lock.releaseLock(); }
   return { autoUpdate:true };
+}
+
+// ── setFinalsTeams ────────────────────────────────────────────────────────────
+// Change how many teams advance to finals, then redraw the Ladder (highlighting
+// and the finals seeding list).
+function setFinalsTeams(data) {
+  var ss=openTracker(data.sheetUrl);
+  if(!ss.getSheetByName(LADDER_SHEET)) throw new Error("This tracker has no Ladder yet. Add one first.");
+  var n=Number(data.finalsTeams);
+  if(!(n>=0)||Math.floor(n)!==n) throw new Error("Teams advancing to finals must be a whole number (0 or more).");
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cfg=readConfig(ss);
+    var teams=(cfg.teams||[]).length;
+    if(n>teams) throw new Error("This tracker only has "+teams+" teams.");
+    cfg.finalsTeams=n;
+    writeConfig(ss,cfg);
+    updateLadder(ss);
+  } finally {
+    lock.releaseLock();
+  }
+  return { finalsTeams:n };
+}
+
+// ── setPlayerDob ──────────────────────────────────────────────────────────────
+// A player's age is fixed into their STATUS formulas when they are added, so a
+// date of birth added later must rebuild that player's formulas. Other players
+// and any pitching data already entered are not changed.
+function setPlayerDob(data) {
+  var ss=openTracker(data.sheetUrl);
+  var dob=String(data.dob||"").trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dob)||isNaN(new Date(dob+"T00:00:00").getTime()))
+    throw new Error("Enter a valid date of birth.");
+  if(new Date(dob+"T00:00:00")>new Date()) throw new Error("Date of birth cannot be in the future.");
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cfg=readConfig(ss);
+    var team=findTeam(cfg, data.teamName);
+    if(!team) throw new Error('Team "'+data.teamName+'" is not in this tracker.');
+    var sh=ss.getSheetByName(team.name);
+    if(!sh) throw new Error('The "'+team.name+'" tab is missing. If it was renamed, change the name back and try again.');
+
+    var row=Number(data.row), n=countRosterRows(sh);
+    if(!(row>=TEAM_FIRST_ROW&&row<TEAM_FIRST_ROW+n)) throw new Error("That player is no longer on the "+team.name+" tab. Reload the tracker and try again.");
+    // Make sure the row still holds the player the form showed (rows can move if edited by hand)
+    var v=sh.getRange(row,1,1,2).getDisplayValues()[0];
+    if(String(v[0]).trim()!==String(data.surname||"").trim()||String(v[1]).trim()!==String(data.firstName||"").trim())
+      throw new Error("The "+team.name+" tab has changed since it was loaded. Reload the tracker and try again.");
+
+    var division=cfg.division;
+    var cols=getGameColumns(division);
+    var games=buildGameList(team.days||[]);
+    var womensDiv=cfg.womensDiv||null;
+    var age=getPlayerAge(dob,cfg.startDate,division);
+
+    sh.getRange(row,1).setNote("DOB:"+dob);
+    applyStatusFormulas(sh,[{dob:dob}],games,cols,division,cfg.startDate,getDivisionTiers(division),
+      TEAM_ROSTER_COLS,cols.length,row,1,!!cfg.qldNorms,womensDiv);
+    SpreadsheetApp.flush();
+
+    var i=row-TEAM_FIRST_ROW;
+    if(team.players&&team.players[i]) { team.players[i].dob=dob; writeConfig(ss,cfg); }
+    return { team:team.name, player:(v[1]+" "+v[0]).trim(), dob:dob, age:age,
+             ageSystem: isLittleLeagueDivision(division) ? "league age" : "age" };
+  } finally {
+    lock.releaseLock();
+  }
 }

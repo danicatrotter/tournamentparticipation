@@ -22,16 +22,24 @@ export default function ExistingTracker() {
   const [finalsTeams, setFinalsTeams] = useState(4);
   const [ladderSystem,setLadderSystem]= useState("LL");
   const [ladderMsg,   setLadderMsg]   = useState(null);
+  const [newFinals,   setNewFinals]   = useState(0);    // finals teams on a tracker that has a ladder
+
+  const [dobTeam,   setDobTeam]   = useState("");
+  const [dobRow,    setDobRow]    = useState("");      // team tab row of the chosen player
+  const [dobValue,  setDobValue]  = useState("");
+  const [dobMsg,    setDobMsg]    = useState(null);
 
   const load = async (keepMessages=false) => {
     setBusy("load"); setLoadErr("");
-    if (!keepMessages) { setPlayerMsg(null); setLadderMsg(null); }
+    if (!keepMessages) { setPlayerMsg(null); setLadderMsg(null); setDobMsg(null); }
     try {
       const data = await callApi({ action:"listTeams", sheetUrl });
       setInfo(data);
       setTeamName(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
       setLadderSystem(data.ladderSystem || defaultLadderSystem(data.division, data.qldNorms));
       setFinalsTeams(f => Math.min(f, data.teams.length));
+      setNewFinals(data.finalsTeams || 0);
+      setDobTeam(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
     } catch(err) {
       setInfo(null); setLoadErr(err.message);
     } finally { setBusy(""); }
@@ -70,6 +78,41 @@ export default function ExistingTracker() {
     try {
       await callApi({ action:"enableAutoUpdate", sheetUrl });
       setLadderMsg({ok:true,text:"✅ Auto-update is on and the ladder has been recalculated."});
+      await load(true);
+    } catch(err) {
+      setLadderMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
+  const dobRoster = info?.teams.find(t=>t.name===dobTeam)?.roster || [];
+  const dobPlayer = dobRoster.find(p=>String(p.row)===String(dobRow));
+  const pickDobPlayer = (row) => {
+    setDobRow(row);
+    setDobValue(dobRoster.find(p=>String(p.row)===String(row))?.dob || "");
+    setDobMsg(null);
+  };
+
+  const saveDob = async () => {
+    if (!dobPlayer) { setDobMsg({ok:false,text:"Choose a player."}); return; }
+    if (!dobValue)  { setDobMsg({ok:false,text:"Choose a date of birth."}); return; }
+    setBusy("dob"); setDobMsg(null);
+    try {
+      const data = await callApi({ action:"setPlayerDob", sheetUrl, teamName:dobTeam, row:dobPlayer.row,
+        surname:dobPlayer.surname, firstName:dobPlayer.firstName, dob:dobValue });
+      setDobMsg({ok:true,text:`✅ ${data.player} (${data.team}) saved with date of birth ${data.dob} - ${data.ageSystem} ${data.age}. Their STATUS formulas now use this age.`});
+      await load(true);
+    } catch(err) {
+      setDobMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
+  const saveFinals = async () => {
+    setBusy("finals"); setLadderMsg(null);
+    try {
+      const data = await callApi({ action:"setFinalsTeams", sheetUrl, finalsTeams:newFinals });
+      setLadderMsg({ok:true,text: data.finalsTeams
+        ? `✅ Top ${data.finalsTeams} now advance to finals. The Ladder's highlighting and seeding list have been updated.`
+        : "✅ Finals teams cleared. The Ladder no longer highlights or seeds any teams."});
       await load(true);
     } catch(err) {
       setLadderMsg({ok:false,text:err.message});
@@ -182,6 +225,48 @@ export default function ExistingTracker() {
             </div>
           </div>
 
+          {/* ── Fix date of birth ──────────────────────────────────────── */}
+          <div style={sec}>
+            <div style={secT}>🎂 Fix Date of Birth</div>
+            <div style={{fontSize:"0.82rem",color:"#8fa8c8",marginBottom:14}}>
+              For a player added without a date of birth, or with the wrong one. Their pitching rules are rebuilt for the correct age. Pitch counts already entered are kept.
+            </div>
+            <div style={card}>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1.4fr 1fr",gap:12}}>
+                <div>
+                  <label style={lbl}>Team</label>
+                  <select style={sel} value={dobTeam} onChange={e=>{setDobTeam(e.target.value); setDobRow(""); setDobValue(""); setDobMsg(null);}}>
+                    {info.teams.map(t=><option key={t.name} value={t.name}>{t.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={lbl}>Player</label>
+                  <select style={sel} value={dobRow} onChange={e=>pickDobPlayer(e.target.value)}>
+                    <option value="">Choose a player…</option>
+                    {dobRoster.map(p=>(
+                      <option key={p.row} value={p.row}>
+                        {p.number ? `#${p.number} ` : ""}{p.firstName} {p.surname}{p.dob ? "" : "  (no DOB)"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={lbl}>Date of Birth</label>
+                  <input style={inp} type="date" value={dobValue} disabled={!dobPlayer} onChange={e=>setDobValue(e.target.value)}/>
+                </div>
+              </div>
+              {dobPlayer && (
+                <div style={sub}>Currently: {dobPlayer.dob || "no date of birth (the division's default age is used)"}</div>
+              )}
+              <button style={{...btn(),marginTop:14}}
+                disabled={busy==="dob"||!dobPlayer||!dobValue||dobValue===dobPlayer?.dob} onClick={saveDob}>
+                {busy==="dob" ? "Saving…" : "🎂 Save Date of Birth"}
+              </button>
+              <div style={sub}>If you typed ✅ Verified over a STATUS cell for this player, saving puts the formula back - re-check that game afterwards.</div>
+              {dobMsg && <div style={dobMsg.ok?okBox:errBox}>{dobMsg.text}</div>}
+            </div>
+          </div>
+
           {/* ── Add ladder ─────────────────────────────────────────────── */}
           <div style={sec}>
             <div style={secT}>🏆 Ladder</div>
@@ -199,6 +284,20 @@ export default function ExistingTracker() {
                     {busy==="auto" ? "Switching on…" : "🔄 Turn On Auto-Update & Recalculate"}
                   </button>
                 )}
+                <div style={{marginTop:16}}>
+                  <label style={lbl}>Teams Advancing to Finals</label>
+                  <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                    <input style={{...inp,width:90}} type="number" min={0} max={info.teams.length} value={newFinals}
+                      onChange={e=>setNewFinals(Math.max(0,Math.min(info.teams.length,Number(e.target.value)||0)))}/>
+                    <button style={{...btn(),whiteSpace:"nowrap"}}
+                      disabled={busy==="finals"||newFinals===(info.finalsTeams||0)} onClick={saveFinals}>
+                      {busy==="finals" ? "Saving…" : "💾 Save"}
+                    </button>
+                  </div>
+                  <div style={sub}>
+                    Currently {info.finalsTeams ? `top ${info.finalsTeams}` : "not set"}. Saving recalculates the Ladder: the top teams are highlighted and listed as finals seeds. 0 = no finals line.
+                  </div>
+                </div>
               </div>
             ) : (
               <>
