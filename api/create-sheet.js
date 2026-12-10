@@ -2,6 +2,7 @@
 // Forwards the request to the Google Apps Script Web App.
 // body.action selects the operation: (none) create, listTeams, addPlayers, addLadder
 // Set APPS_SCRIPT_URL in Vercel environment variables
+var siteUrl = require("./_site.js");
 
 module.exports = async function handler(req, res) {
   res.setHeader("Content-Type", "application/json");
@@ -19,7 +20,8 @@ module.exports = async function handler(req, res) {
     var response = await fetch(appsScriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(req.body),
+      // siteUrl: this site's address, used for the Ladder's "Recalculate" link
+      body: JSON.stringify(Object.assign({}, req.body, { siteUrl: siteUrl(req) })),
       redirect: "follow",
     });
 

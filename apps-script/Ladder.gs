@@ -775,9 +775,10 @@ function writeLadder(sh, ladder, cfg, reg, system, entered, autoUpdate) {
   sh.getRange(row,1,1,4).merge()
     .setFormula('=HYPERLINK("'+BRACKETS_URL+'","Little League double-elimination brackets ↗")')
     .setFontFamily(FONT).setFontSize(9);
-  if(cfg.webAppUrl&&cfg.spreadsheetId){
+  var recalc=recalculateLink(cfg);
+  if(recalc){
     sh.getRange(row,5,1,4).merge()
-      .setFormula('=HYPERLINK("'+cfg.webAppUrl+'?action=ladder&id='+cfg.spreadsheetId+'","🔄 Recalculate ladder")')
+      .setFormula('=HYPERLINK("'+recalc+'","🔄 Recalculate ladder")')
       .setFontFamily(FONT).setFontSize(9);
   }
 
@@ -885,19 +886,67 @@ function onLadderEdit(e) {
   finally { lock.releaseLock(); }
 }
 
-// Manual refresh via the "Recalculate ladder" link (doGet ?action=ladder&id=...)
+// ── Recalculate link ──────────────────────────────────────────────────────────
+// The link goes through the web form's site (cfg.siteUrl + /api/ladder), which
+// always calls the CURRENT Apps Script deployment, so a redeploy cannot break
+// it. Trackers made before that fall back to the Apps Script address.
+function cleanSiteUrl(u) {
+  u=String(u||"").replace(/\/+$/,"");
+  return /^https:\/\/[a-z0-9.-]+$/i.test(u) ? u : "";
+}
+
+function recalculateLink(cfg) {
+  var id=String(cfg.spreadsheetId||"");
+  if(!/^[a-zA-Z0-9_-]+$/.test(id)) return "";
+  var site=cleanSiteUrl(cfg.siteUrl);
+  if(site) return site+"/api/ladder?id="+id;
+  var app=String(cfg.webAppUrl||"");
+  return /^https:\/\/script\.google\.com\/[^"\s]+$/.test(app) ? app+"?action=ladder&id="+id : "";
+}
+
+// Store the web form's address and redraw the link, if it changed
+function syncSiteUrl(ss, siteUrl) {
+  var site=cleanSiteUrl(siteUrl);
+  if(!site) return;
+  var cfg=readConfig(ss);
+  if(cfg.siteUrl===site) return;
+  cfg.siteUrl=site;
+  if(!cfg.spreadsheetId) cfg.spreadsheetId=ss.getId();
+  writeConfig(ss, cfg);
+  if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss);
+}
+
+// Recalculate, switching auto-update back on if it is off. Returns {autoUpdate, autoError}
+function recalculateLadder(ss) {
+  if(!ss.getSheetByName(CONFIG_SHEET)||!ss.getSheetByName(LADDER_SHEET)) throw new Error("Not a tournament tracker with a ladder.");
+  var auto=true, autoError="";
+  try { ensureLadderTrigger(ss); } catch(e) { auto=false; autoError=e.message; }
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { updateLadder(ss, auto ? true : undefined); } finally { lock.releaseLock(); }
+  return { autoUpdate:auto, autoError:autoError };
+}
+
+// "recalculate" action, called by the web form's /api/ladder link
+function recalculateFromSite(data) {
+  var ss=openTracker(data.sheetUrl);
+  var site=cleanSiteUrl(data.siteUrl);
+  if(site){
+    var cfg=readConfig(ss);
+    if(cfg.siteUrl!==site){ cfg.siteUrl=site; if(!cfg.spreadsheetId) cfg.spreadsheetId=ss.getId(); writeConfig(ss,cfg); }
+  }
+  return recalculateLadder(ss);
+}
+
+// Manual refresh via the old "Recalculate ladder" link (doGet ?action=ladder&id=...)
 function refreshLadderPage(id) {
   var msg;
   try {
     var ss=SpreadsheetApp.openById(id);
     if(!ss.getSheetByName(CONFIG_SHEET)||!ss.getSheetByName(LADDER_SHEET)) throw new Error("Not a tournament tracker.");
     // Repair auto-update if it is off, then recalculate
-    var autoMsg="Auto-update is on.";
-    try { ensureLadderTrigger(ss); }
-    catch(e) { autoMsg="⚠️ "+e.message; }
-    var lock=LockService.getScriptLock();
-    lock.waitLock(30000);
-    try { updateLadder(ss); } finally { lock.releaseLock(); }
+    var r=recalculateLadder(ss);
+    var autoMsg=r.autoUpdate ? "Auto-update is on." : "⚠️ "+r.autoError;
     msg="✅ Ladder updated. "+autoMsg+" You can close this tab and return to your spreadsheet.";
   } catch(err) {
     msg="❌ Could not update the ladder: "+err.message;

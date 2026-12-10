@@ -6,7 +6,11 @@ a Google Apps Script web app (`APPS_SCRIPT_URL`). The Apps Script builds the
 Google Sheet.
 
 - `src/pages/tracker.jsx`: the whole web form (single component, inline styles).
-- `api/create-sheet.js`: Vercel function, passes the payload through to Apps Script.
+- `api/create-sheet.js`: Vercel function, passes the payload through to Apps Script
+  (adds `siteUrl`, this site's address).
+- `api/ladder.js`: GET `?id=` target of each Ladder's "Recalculate ladder" link.
+  Goes through the site so it always reaches the current `APPS_SCRIPT_URL`; the
+  sheet stores `cfg.siteUrl` and the link redraws itself when the tracker is loaded.
 - `apps-script/Code.gs`: sheet builder (pitch counts, rest days, eligibility
   STATUS formulas, instructions tab). Deployed by pasting into the Apps Script
   editor; the repo copy is the source of truth.
