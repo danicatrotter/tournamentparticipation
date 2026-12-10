@@ -17,7 +17,12 @@ function doPost(e) {
     else if(data.action==="enableAutoUpdate") result=enableAutoUpdate(data);
     else if(data.action==="setFinalsTeams")   result=setFinalsTeams(data);
     else if(data.action==="setPlayerDob")     result=setPlayerDob(data);
+    else if(data.action==="recalculate")      result=recalculateFromSite(data);
     else                                result={ url:createTournamentSheet(data) };
+    // Keep the Ladder's "Recalculate" link pointing at the web form's address
+    if(data.action&&data.action!=="recalculate"&&data.sheetUrl&&data.siteUrl){
+      try{ syncSiteUrl(openTracker(data.sheetUrl), data.siteUrl); }catch(e){ Logger.log("Site URL not updated: "+e.message); }
+    }
     result.ok=true;
     output.setContent(JSON.stringify(result));
   } catch(err) {
@@ -199,6 +204,7 @@ function createTournamentSheet(data) {
     tournamentName:tournamentName,startDate:startDate,division:division,teams:teams,
     finalsTeams:finalsTeams,spreadsheetId:spreadsheetId,webAppUrl:webAppUrl,qldNorms:qld
   };
+  if(cleanSiteUrl(data.siteUrl)) cfg.siteUrl=cleanSiteUrl(data.siteUrl);
   if(womensDiv) cfg.womensDiv=womensDiv;
   cfg.ladderSystem=getLadderSystem({division:division,ladderSystem:data.ladderSystem,qldNorms:qld});
 
