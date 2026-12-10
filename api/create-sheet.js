@@ -3,6 +3,7 @@
 // body.action selects the operation: (none) create, listTeams, addPlayers, addLadder
 // Set APPS_SCRIPT_URL in Vercel environment variables
 var siteUrl = require("./_site.js");
+var explain = require("./_explain.js");
 
 module.exports = async function handler(req, res) {
   res.setHeader("Content-Type", "application/json");
@@ -30,7 +31,7 @@ module.exports = async function handler(req, res) {
     try {
       data = JSON.parse(text);
     } catch(e) {
-      return res.status(500).json({ error: "Apps Script returned invalid response: " + text.slice(0,200) });
+      return res.status(500).json({ error: explain(text, response.status) });
     }
 
     if (!data.ok) {

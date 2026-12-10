@@ -3,6 +3,7 @@
 // tracker points here. It always reaches the current Apps Script deployment
 // (APPS_SCRIPT_URL), so the link keeps working after a redeploy.
 var siteUrl = require("./_site.js");
+var explain = require("./_explain.js");
 
 function page(res, status, title, msg, ok) {
   var esc = function(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
@@ -31,7 +32,7 @@ module.exports = async function handler(req, res) {
       redirect: "follow",
     });
     var text = await response.text(), data;
-    try { data = JSON.parse(text); } catch(e) { throw new Error("The Apps Script returned an unexpected response. Check it is deployed as a web app."); }
+    try { data = JSON.parse(text); } catch(e) { throw new Error(explain(text, response.status)); }
     if (!data.ok) throw new Error(data.error || "Apps Script error");
     return page(res, 200, "Ladder updated", data.autoUpdate
       ? "✅ The ladder has been recalculated. Auto-update is on, so it will now update by itself as results are entered."
