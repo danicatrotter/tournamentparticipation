@@ -12,8 +12,9 @@ Google Sheet.
   Goes through the site so it always reaches the current `APPS_SCRIPT_URL`; the
   sheet stores `cfg.siteUrl` and the link redraws itself when the tracker is loaded.
 - `apps-script/Code.gs`: sheet builder (pitch counts, rest days, eligibility
-  STATUS formulas, instructions tab). Deployed by pasting into the Apps Script
-  editor; the repo copy is the source of truth.
+  STATUS formulas, instructions tab). The repo copy is the source of truth.
+  Deployed by `.github/workflows/deploy-apps-script.yml` on merge to main once
+  set up (`docs/apps-script-auto-deploy.md`); otherwise pasted into the editor.
 - `apps-script/Ladder.gs`: Results tab, Ladder tab, both ladder rule sets,
   finals seeding, edit trigger. Ranking core is pure JS, tested by `npm test`.
 - `apps-script/ExistingSheets.gs`: tools for already-created sheets (list teams,
