@@ -6,6 +6,7 @@
 //   addLadder  - add the Results + Ladder tabs to a tracker created before
 //                the ladder existed
 //   setFinalsTeams - change how many teams advance to finals
+//   setLadderSystem - change the ladder rules, keeping the results entered
 //   setPlayerDob   - add or fix a player's date of birth and rebuild their
 //                    STATUS formulas for the new age
 // ═══════════════════════════════════════════════════════════════════════
@@ -29,12 +30,9 @@ function openTracker(sheetUrl) {
   if(!/^[a-zA-Z0-9_-]{20,}$/.test(id)) throw new Error("That doesn't look like a Google Sheets link.");
   var ss;
   try { ss=SpreadsheetApp.openById(id); }
-  catch(e){
-    var acct=trackerAccountEmail();
-    throw new Error("Could not open that sheet. If it is a copy, share it with "+(acct||"the tracker's Google account")+
-      " as Editor (Share button, top right), then click Load again.");
-  }
+  catch(e){ throw new Error("Could not open that sheet. "+shareAsEditorHint()); }
   if(!ss.getSheetByName(CONFIG_SHEET)) throw new Error("That sheet is not a Tournament Participation Tracker.");
+  checkCanEdit(ss);
   adoptIfCopy(ss);
   return ss;
 }
@@ -46,6 +44,25 @@ function adoptIfCopy(ss) {
   cfg.spreadsheetId=id;
   writeConfig(ss,cfg);
   if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss); // redraw the Recalculate link
+}
+
+function shareAsEditorHint() {
+  var acct=trackerAccountEmail();
+  return "Share it with "+(acct||"the tracker's Google account")+
+    " as Editor (Share button, top right), then click Load again.";
+}
+
+// A sheet shared view-only (e.g. "anyone with the link can view") opens fine,
+// but Google only rejects the writes when the request ends, as an HTML error
+// page. Write one unchanged cell and flush now, so the problem is reported clearly.
+function checkCanEdit(ss) {
+  try {
+    var cell=ss.getSheetByName(CONFIG_SHEET).getRange(1,1);
+    cell.setValue(cell.getValue());
+    SpreadsheetApp.flush();
+  } catch(e) {
+    throw new Error("The tracker can see this sheet but cannot edit it. "+shareAsEditorHint());
+  }
 }
 
 // Players on a team tab = rows from row 4 down to the last row with a name or number
@@ -305,4 +322,57 @@ function setPlayerDob(data) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ── setLadderSystem ───────────────────────────────────────────────────────────
+// Change the ladder rules of a tracker that already has a Ladder. The Results
+// tab is rebuilt for the new rules (headings, help text, checks) and every
+// result already entered is put back unchanged.
+function setLadderSystemOnSheet(data) {
+  var ss=openTracker(data.sheetUrl);
+  if(!ss.getSheetByName(LADDER_SHEET)) throw new Error("This tracker has no Ladder yet. Add one first.");
+  var system=String(data.ladderSystem||"");
+  if(!LADDER_SYSTEMS[system]) throw new Error("Choose the ladder rules to use.");
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cfg=readConfig(ss);
+    var rs=ss.getSheetByName(RESULTS_SHEET);
+    var rows=[];
+    if(rs){
+      var last=rs.getLastRow();
+      if(last>=RESULTS_FIRST_ROW){
+        var header=rs.getRange(3,1,1,RESULTS_COLS).getValues()[0];
+        var legacy=String(header[7]).trim()==="Check";
+        rows=rs.getRange(RESULTS_FIRST_ROW,1,last-RESULTS_FIRST_ROW+1,RESULTS_COLS).getValues().map(function(r){
+          // Day, Home, Runs, Away, Runs, Home Inn, Away Inn, No Result
+          return [r[1],r[2],r[3],r[4],r[5],r[6], legacy ? r[6] : r[7], !legacy&&r[8]===true];
+        });
+        while(rows.length&&rows[rows.length-1].slice(0,7).every(function(v){ return String(v).trim()===""; })&&!rows[rows.length-1][7]) rows.pop();
+      }
+    } else {
+      rs=ss.insertSheet(RESULTS_SHEET);
+    }
+
+    cfg.ladderSystem=system;
+    writeConfig(ss,cfg);
+    buildResultsSheet(rs,cfg,rows.length);
+    if(rows.length){
+      rs.getRange(RESULTS_FIRST_ROW,2,rows.length,6).setValues(rows.map(function(r){ return r.slice(0,5).concat([r[5]]); }));
+      rs.getRange(RESULTS_FIRST_ROW,8,rows.length,1).setValues(rows.map(function(r){ return [r[6]]; }));
+      rs.getRange(RESULTS_FIRST_ROW,9,rows.length,1).setValues(rows.map(function(r){ return [r[7]]; }));
+    }
+
+    var instr=null;
+    ss.getSheets().forEach(function(sh){ if(sh.getName().indexOf("📋 Instructions")===0) instr=sh; });
+    if(instr){
+      instr.getRange(1,1,instr.getMaxRows(),instr.getMaxColumns()).breakApart();
+      buildInstructionsSheet(instr,cfg.division,cfg.tournamentName,system,!!cfg.qldNorms,cfg.womensDiv||null);
+    }
+    SpreadsheetApp.flush();
+    updateLadder(ss);
+  } finally {
+    lock.releaseLock();
+  }
+  return { ladderSystem:system, results:rows.length };
 }
