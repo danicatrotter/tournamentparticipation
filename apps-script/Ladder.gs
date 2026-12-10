@@ -20,8 +20,9 @@
 //   2. Runs allowed per inning defended (lower first)
 //   3. TQB = runs scored / innings batted - runs allowed / innings defended (higher first)
 //   4. Coin toss
-//   Head-to-head is not used. Innings are the innings that count in the
-//   official result, entered per team, in baseball notation (5.2 = 5⅔).
+//   Head-to-head is not used. Innings are completed turns at bat in the
+//   official result, entered per team: a turn ended by the run cap counts as
+//   one, a partial turn is left out.
 //
 // "BQ" - Baseball Queensland State Titles (Women's norms 31-32, Youth norms 29.2)
 //   Rank on points (Win 2 · Draw 1 · Loss 0, no points for an abandoned game).
@@ -548,25 +549,25 @@ function resultsHelpText(system, reg) {
   }
   if(system==="PCT"){
     return common+
-      "Runs and innings: use the runs and innings that count in the official result. "+
-      "Innings batted: leave blank if the team batted the full "+reg+" innings; otherwise enter the innings it batted "+
-      "(e.g. "+(reg-1)+" if the home team did not bat in the last inning; 5.1 / 5.2 = 1 / 2 outs). "+
-      "If a game was not finished with full innings, the score and innings revert to the last completed inning. "+
-      "For a half-inning closed by the run cap, roll back to the last completed inning.";
+      "Runs: use the runs in the official result. "+
+      "Innings batted: leave blank if the team batted the full "+reg+" innings; otherwise enter its COMPLETED turns at bat "+
+      "(e.g. "+(reg-1)+" if the home team did not bat in the last inning). A turn ended by the run cap counts as one; "+
+      "leave out a partial turn (whole numbers only). "+
+      "When a timed result reverts to the last completed inning, use only the runs and innings up to that point.";
   }
   return common+
     "Innings: leave blank unless the game went to extra innings - every game counts as "+reg+
     " innings for the runs-allowed ratio. Forfeit: enter the score the Tournament Committee awards (usually "+reg+"-0).";
 }
 
-function buildResultsSheet(sh, cfg) {
+function buildResultsSheet(sh, cfg, minRows) {
   var FONT="Open Sans", HB="#1a3a5c", H3="#4a90c4", WHITE="#ffffff", PALE="#f0f4f8";
   var teamNames=cfg.teams.map(function(t){ return t.name; });
   var reg=getRegulationInnings(cfg.division, cfg.womensDiv);
   var system=getLadderSystem(cfg);
   var days=(cfg.teams[0]&&cfg.teams[0].days)||[];
   var dayLabels=days.map(function(d,i){ return "Day "+(i+1)+" - "+d.label; });
-  var numRows=Math.max(10, expectedPoolGames(cfg.teams)+5);
+  var numRows=Math.max(10, expectedPoolGames(cfg.teams)+5, minRows||0);
   var first=RESULTS_FIRST_ROW, C=RESULTS_COLS;
   var innHeader = system==="PCT" ? "Inn Batted" : system==="BQ" ? "Inn (not used)" : "Inn (extra only)";
 
@@ -584,14 +585,17 @@ function buildResultsSheet(sh, cfg) {
     .setFontWeight("bold").setHorizontalAlignment("center").setVerticalAlignment("middle").setWrap(true);
 
   var nums=[], checks=[];
+  var innMsg = system==="PCT" ? '"⚠️ Innings: whole completed innings only"' : '"⚠️ Innings: use .1 / .2 for outs"';
   for(var i=0;i<numRows;i++){
     var R=first+i;
     nums.push([i+1]);
-    var badInn=function(col){ return 'AND('+col+R+'<>"",ROUND('+col+R+'*10)-10*INT('+col+R+')>2)'; };
+    var badInn = system==="PCT"
+      ? function(col){ return 'AND('+col+R+'<>"",'+col+R+'<>INT('+col+R+'))'; }
+      : function(col){ return 'AND('+col+R+'<>"",ROUND('+col+R+'*10)-10*INT('+col+R+')>2)'; };
     checks.push(['=IF(I'+R+'=TRUE,"⊘ No result",IF(COUNTA(C'+R+':F'+R+')=0,"",'+
       'IF(OR(C'+R+'="",D'+R+'="",E'+R+'="",F'+R+'=""),"⚠️ Incomplete",'+
       'IF(C'+R+'=E'+R+',"⚠️ Same team",'+
-      'IF(OR('+badInn("G")+','+badInn("H")+'),"⚠️ Innings: use .1 / .2 for outs","✓")))))']);
+      'IF(OR('+badInn("G")+','+badInn("H")+'),'+innMsg+',"✓")))))']);
   }
   var body=sh.getRange(first,1,numRows,C);
   body.setFontFamily(FONT).setFontSize(10).setHorizontalAlignment("center").setVerticalAlignment("middle");
@@ -615,9 +619,12 @@ function buildResultsSheet(sh, cfg) {
     .setAllowInvalid(false).setHelpText("Runs that count in the official result (0 or more).").build();
   sh.getRange(first,4,numRows,1).setDataValidation(runsRule);
   sh.getRange(first,6,numRows,1).setDataValidation(runsRule);
-  var innRule = system!=="LL"
+  var innRule = system==="PCT"
     ? SpreadsheetApp.newDataValidation().requireNumberBetween(0,30).setAllowInvalid(false)
-        .setHelpText("Innings this team batted in the official result. Blank = full "+reg+". Use .1 / .2 for outs (5.2 = 5 innings and 2 outs).").build()
+        .setHelpText("Completed turns at bat in the official result. Blank = full "+reg+". A run-cap turn counts as one; leave out a partial turn.").build()
+    : system==="BQ"
+    ? SpreadsheetApp.newDataValidation().requireNumberBetween(0,30).setAllowInvalid(false)
+        .setHelpText("Not used by the QLD ranking. Leave blank.").build()
     : SpreadsheetApp.newDataValidation().requireNumberBetween(reg+1,30).setAllowInvalid(false)
         .setHelpText("Only for extra innings (more than "+reg+"). Leave blank for regulation or shortened games.").build();
   sh.getRange(first,7,numRows,2).setDataValidation(innRule);
@@ -812,7 +819,7 @@ function writeLadderInstructions(write, blank, heading, division, system, qld, w
     write("3. TQB (Team Quality Balance)","If still tied: runs scored ÷ innings batted, minus runs allowed ÷ innings defended. The higher result ranks higher.",true);
     write("4. Coin toss","If still tied, decide the order by coin toss. Marked ⚠️ on the Ladder.",true);
     write("Head-to-head","Not used, because some teams do not meet in pool play.",true);
-    write("Runs and innings","Use the runs and innings that count in the official result. Enter innings batted for each team; leave blank for the full "+reg+" innings. Use .1 / .2 for outs (5.2 = 5 innings and 2 outs).\nIf the home team does not bat in the last inning, enter "+(reg-1)+" for the home team.\nIf a game is not finished with full innings, the score and innings revert to the last completed inning.\nFor a half-inning closed by the run cap, roll back to the last completed inning.",true);
+    write("Runs and innings","Use the runs in the official result. Enter innings batted for each team as completed turns at bat; leave blank for the full "+reg+" innings.\nA turn ended by the run cap counts as one inning. Leave out a partial turn (whole numbers only).\nIf the home team does not bat in the last inning, enter "+(reg-1)+" for the home team.\nWhen a timed result reverts to the last completed inning, use only the runs and innings up to that point.",true);
   } else {
     write("Points","Win 2 · Draw 1 · Loss 0. Teams are ranked on points.",true);
     write("Tiebreaker 1 - Head-to-head","A tied team advances only if it beat EVERY other team in the tie, in EVERY pool game between them, AND played each of them an equal number of times. The remaining tied teams then go back to this step.",true);

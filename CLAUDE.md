@@ -27,9 +27,10 @@ Google Sheet.
 - **PCT** (default for AYC U16/U18, AWC, AYWC): rank on points % = points ÷
   (2 × games with an official result) × 100; ties by runs allowed per inning
   defended (lower), then TQB (higher), then coin toss. No head-to-head. Uses
-  official-result runs and innings, entered per team; games not finished with
-  full innings revert to the last completed inning; a run-cap half-inning rolls
-  back to the last completed inning. Full text: `docs/points-percentage-ladder.md`.
+  official-result runs and completed innings (whole turns at bat; a turn ended
+  by the run cap counts, partial turns are left out), entered per team. Can be
+  switched on an existing tracker (keeps results). Full text:
+  `docs/points-percentage-ladder.md`.
 - **BQ** (default for AWC/AYWC when QLD State Titles is ticked): points, then
   head-to-head, fewest runs allowed between the tied teams, runs allowed vs the
   highest-ranked teams; points % first if any game was abandoned.

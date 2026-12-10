@@ -25,16 +25,19 @@ Head-to-head is excluded because some teams do not meet in pool play.
 
 ## Scoring treatment
 
-- Use the runs and innings that count in the official result.
-- If a game is not finished with full innings, the score and innings revert to
-  the last completed inning.
-- For a half-inning closed by the run cap, roll back to the last completed inning.
+Updated to the 2026 Division 2 pilot ranking guide:
+
+- Use the runs in the official result.
+- For innings batted and defended, count each completed turn at bat as one,
+  including a turn ended by the six-run cap. Leave out partial turns.
+- When a timed result reverts to the last completed inning, use only the runs
+  and innings up to that point.
 
 ## How the tracker applies it
 
 - **Results tab:** one row per game, with innings **batted** entered for each
-  team. Blank = the full regulation distance (7 innings). Use baseball notation
-  for outs: 5.1 = 5⅓, 5.2 = 5⅔.
+  team as completed turns (whole numbers). Blank = the full regulation
+  distance. The Check column flags a decimal.
 - **Innings defended** for a team = the innings its opponent batted. For
   example, if the home team leads and does not bat in the 7th, enter 6 for the
   home team: the home team batted 6 and defended 7, and the away team batted 7
@@ -43,5 +46,7 @@ Head-to-head is excluded because some teams do not meet in pool play.
   result. The game is excluded from everything.
 - Runs and innings are compared as exact fractions, so rounding never decides
   a place.
+- **Changing rules on an existing tracker:** Existing Tracker → Ladder → Ladder
+  Rules → Save. Results already entered are kept.
 - Teams level on all three measures are marked ⚠️ Coin toss on the Ladder.
   Until the toss is held they are listed in team entry order.

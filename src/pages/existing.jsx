@@ -21,6 +21,7 @@ export default function ExistingTracker() {
 
   const [finalsTeams, setFinalsTeams] = useState(4);
   const [ladderSystem,setLadderSystem]= useState("LL");
+  const [newRules,    setNewRules]    = useState("");
   const [ladderMsg,   setLadderMsg]   = useState(null);
   const [newFinals,   setNewFinals]   = useState(0);    // finals teams on a tracker that has a ladder
 
@@ -39,6 +40,7 @@ export default function ExistingTracker() {
       setLadderSystem(data.ladderSystem || defaultLadderSystem(data.division, data.qldNorms));
       setFinalsTeams(f => Math.min(f, data.teams.length));
       setNewFinals(data.finalsTeams || 0);
+      setNewRules(data.ladderSystem || "");
       setDobTeam(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
     } catch(err) {
       setInfo(null); setLoadErr(err.message);
@@ -113,6 +115,17 @@ export default function ExistingTracker() {
       setLadderMsg({ok:true,text: data.finalsTeams
         ? `✅ Top ${data.finalsTeams} now advance to finals. The Ladder's highlighting and seeding list have been updated.`
         : "✅ Finals teams cleared. The Ladder no longer highlights or seeds any teams."});
+      await load(true);
+    } catch(err) {
+      setLadderMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
+  const saveRules = async () => {
+    setBusy("rules"); setLadderMsg(null);
+    try {
+      const data = await callApi({ action:"setLadderSystem", sheetUrl, ladderSystem:newRules });
+      setLadderMsg({ok:true,text:`✅ Ladder rules changed to ${LADDER_SYSTEMS[data.ladderSystem]}. The Results tab, Instructions and Ladder were updated; ${data.results} result row(s) kept.`});
       await load(true);
     } catch(err) {
       setLadderMsg({ok:false,text:err.message});
@@ -299,6 +312,21 @@ export default function ExistingTracker() {
                   </div>
                   <div style={sub}>
                     Currently {info.finalsTeams ? `top ${info.finalsTeams}` : "not set"}. Saving recalculates the Ladder: the top teams are highlighted and listed as finals seeds. 0 = no finals line.
+                  </div>
+                </div>
+                <div style={{marginTop:16}}>
+                  <label style={lbl}>Ladder Rules</label>
+                  <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                    <select style={{...sel,flex:1}} value={newRules} onChange={e=>setNewRules(e.target.value)}>
+                      {Object.entries(LADDER_SYSTEMS).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+                    </select>
+                    <button style={{...btn(),whiteSpace:"nowrap"}}
+                      disabled={busy==="rules"||!newRules||newRules===info.ladderSystem} onClick={saveRules}>
+                      {busy==="rules" ? "Saving…" : "💾 Save"}
+                    </button>
+                  </div>
+                  <div style={sub}>
+                    For a tournament with its own ranking rules (e.g. a pilot). Results already entered are kept; the Results tab, Instructions and Ladder are updated to the new rules.
                   </div>
                 </div>
               </div>
