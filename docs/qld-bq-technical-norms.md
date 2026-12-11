@@ -43,6 +43,9 @@ pitching tables and the BQ ladder are the same for both. The run limit is in the
 - Before BQ, the tracker treated AWC players 18+ as having no limits. Under BQ they use the Open table.
 - One pitching outing per day (35.12). Three Short assignments on consecutive days need a day's rest (35.9).
 - Pitcher/catcher (36, under 18 only): 4+ innings caught means no pitching that day; more than a Short assignment means no catching that day.
+  The tracker shows ⛔ No pitching after 4+ innings caught, blacks out that day's C cells once a game's Start reaches 31, and flags catching after that as ⚠️ Review.
+- Players 18+ (and players with no DOB, treated as 18+): no pitcher/catcher rule, matching BA Technical Norms V4.1 18.1 ("Exception - any player 18 or over at AWC"). Their C cells are never blacked out.
+- ⛔ No pitching (formerly "⛔ Ineligible") only stops pitching in that game; catching is shown by the C cell.
 - Not automated (instructions only): 1 day's rest from catching after Moderate or more, and 1 day's rest from any defensive role after Maximum. Rest also carries into the next BQ tournament.
 
 ## Ladder - rule set "BQ" (Women's 31-32, Youth 29.2)

@@ -72,7 +72,7 @@ function getGameColumns(division) {
   if (hasDO) cols.push({ key:"DO",    label:"DO",    width:44  }); // fits "YES"
   cols.push(   { key:"Start", label:"Start", width:42  }); // fits 3 digits
   cols.push(   { key:"P",     label:"P",     width:38  }); // fits 3 digits
-  cols.push(   { key:"STATUS",label:"STATUS",width:110 }); // fits "⛔ Ineligible"
+  cols.push(   { key:"STATUS",label:"STATUS",width:110 }); // fits "⛔ No pitching"
   cols.push(   { key:"C",     label:"C",     width:38  }); // fits 3 digits
   return cols;
 }
@@ -80,6 +80,27 @@ function getGameColumns(division) {
 function colIdx(cols, key) {
   for (var i=0; i<cols.length; i++) { if (cols[i].key===key) return i; }
   return -1;
+}
+
+// STATUS label when a player may not pitch in this game (catching is a separate check)
+var NO_PITCHING = "⛔ No pitching";
+
+// Pitcher/catcher rule that applies to a player: "adult", "bq36", "strict" or "ll"
+function catchMode(division, age, qld) {
+  if(division==="AWC"&&age>=18) return "adult";
+  if(qld&&division==="AWC") return "bq36";
+  if(division==="AYC U16"||division==="AYC U18"||division==="AWC"||division==="AYWC") return "strict";
+  return "ll";
+}
+
+// catchMode for every roster row, from the DOB notes
+function rosterCatchModes(sh, firstRow, numP, division, startDate, qld, womensDiv) {
+  var notes=numP>0 ? sh.getRange(firstRow,1,numP,1).getNotes() : [];
+  return notes.map(function(n){
+    var m=String(n[0]||"").match(/DOB:([\d-]+)/);
+    var age=getPlayerAge(m?m[1]:"",startDate,division)||getDefaultAge(division,womensDiv);
+    return catchMode(division, age, qld);
+  });
 }
 
 // ── Pitch tiers per division ──────────────────────────────────────────────────
@@ -128,6 +149,8 @@ var BQ_OPEN_TIERS=[{max:30,rest:0},{max:45,rest:1},{max:60,rest:2},{max:80,rest:
 
 function getPlayerTiers(division, age, qld, divisionTiers) {
   if(qld&&division==="AWC"&&age>=17) return BQ_OPEN_TIERS;
+  // BA 17.2: AWC under 18 uses the U18 AYC table; 15 and under keep their own (17.1.4)
+  if(!qld&&division==="AWC"&&age>=16&&age<18) return getDivisionTiers("AYC U18");
   return divisionTiers;
 }
 
@@ -415,7 +438,8 @@ function buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division,qld
   if(numP>0){
     applyStatusFormulas(sh,players,games,cols,division,startDate,tiers,
       ROSTER_COLS,GAME_COLS,firstRow,numP,qld,womensDiv);
-    applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow,numP,division);
+    applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow,numP,division,
+      rosterCatchModes(sh,firstRow,numP,division,startDate,qld,womensDiv));
   }
   SpreadsheetApp.flush();
 }
@@ -480,11 +504,14 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
     var tiers=getPlayerTiers(division,age,qld,divisionTiers);
     // AWC 18+: no limits under Australian norms; BQ (QLD) applies the Open table instead
     var noLimit=(division==="AWC"&&age>=18&&!qld);
-    var noPitchCatch=(division==="AYC U16"||division==="AYC U18"||
-                      division==="AWC"||division==="AYWC");
-    // BQ Women's 36: the pitcher/catcher rule is for under 18s only
-    var noCatchRules=(qld&&division==="AWC"&&age>=18);
-    if(noCatchRules) noPitchCatch=false;
+    var mode=catchMode(division, age, qld);
+    // "adult": AWC 18+ (BA 18.1 exception, BQ 36 is under 18 only) - no pitcher/catcher rule
+    // "bq36":  QLD AWC under 18 - BQ 36: 4+ innings caught = no pitching that day;
+    //          more than a Short assignment = no catching that day
+    // "strict": AYC/AYWC, non-QLD AWC under 18 - no pitching and catching on the same day
+    var noCatchRules=(mode==="adult");
+    var bq36=(mode==="bq36");
+    var noPitchCatch=(mode==="strict");
     // Divisions where pitching in both games of a DH is allowed
     // (JL non-age12 and SL): pitch counts add together for rest purposes
     var canPitchBothGames=(division==="JL"&&age!==12)||division==="SL";
@@ -595,7 +622,7 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
           }
         }
 
-        // Catcher-to-pitcher block: if G1 catching ≥4 innings → ⛔ Ineligible in G2
+        // Catcher-to-pitcher block: if G1 catching ≥4 innings → ⛔ No pitching in G2
         // Gated on g1.cLetter only — Start need not be entered in G1
         if(g1&&g1.cLetter&&!noCatchRules){
           var catchBlock=g1.cLetter+R+">=4";
@@ -619,12 +646,25 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
           flagParts.push("AND("+stRef+">0,"+anyCatch+")");
         }
       } else if(cRef){
-        // Same game: C>=4 is tracked separately as ⛔ Ineligible (proactive —
+        // Same game: C>=4 is tracked separately as ⛔ No pitching (proactive —
         // fires as soon as C is entered, no Start needed)
         // Removed from flagParts — handled by catcherIneligPart below
       }
 
-      if(!noPitchCatch&&!noCatchRules&&gameNum===2){
+      // BQ 36.2: more than a Short assignment (Start 31+) today, then catching
+      if(bq36&&cRef){
+        var shortParts=[];
+        gameInfo.forEach(function(other){
+          if(other.g.dayIdx===dayIdx&&other.g.gameNum<=gameNum&&other.startLetter)
+            shortParts.push(other.startLetter+R+">=31");
+        });
+        if(shortParts.length){
+          var overShort=shortParts.length>1?"OR("+shortParts.join(",")+")":shortParts[0];
+          flagParts.push("AND("+overShort+","+cRef+'<>"")');
+        }
+      }
+
+      if(!noPitchCatch&&!noCatchRules&&!bq36&&gameNum===2){
         var g1f=null;
         gameInfo.forEach(function(prev){
           if(prev.g.dayIdx===dayIdx&&prev.g.gameNum===1) g1f=prev;
@@ -638,27 +678,27 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
       }
 
       // ── Assemble final STATUS formula ─────────────────────────────────
-      // Same-game catcher ineligible: proactive ⛔ as soon as C>=4,
+      // Same-game catcher block: proactive ⛔ as soon as C>=4,
       // no Start required — scorer should not pitch this player at all
       // Only block pitching when Start is blank - if Start is already entered,
       // pitching came first and catching after is permitted (under 41-pitch rule).
       // Entry order proxy: Start present = pitched first.
       var catcherIneligPart=(!noPitchCatch&&!noCatchRules&&cRef&&stRef) ? "AND("+stRef+"<=0,"+cRef+">=4)" : null;
 
-      // Combine all ⛔ Ineligible sources: G2 same-day block + same-game catcher
+      // Combine all ⛔ No pitching sources: G2 same-day block + same-game catcher
       var allIneligParts=[];
       if(g2blockPart)       allIneligParts.push(g2blockPart);
       if(catcherIneligPart) allIneligParts.push(catcherIneligPart);
 
       // Priority (innermost → outermost = lowest → highest):
-      //   normalStatus → ⛔ Ineligible → ⛔ Rest → ⚠️ Review
+      //   normalStatus → ⛔ No pitching → ⛔ Rest → ⚠️ Review
       var formula=normalStatus;
 
       if(allIneligParts.length>0){
         var ineligCond=allIneligParts.length===1
           ? allIneligParts[0]
           : "OR("+allIneligParts.join(",")+")";
-        formula='IF('+ineligCond+',"⛔ Ineligible",'+formula+')';
+        formula='IF('+ineligCond+',"'+NO_PITCHING+'",'+formula+')';
       }
 
       if(blackoutParts.length>0){
@@ -681,15 +721,30 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
 }
 
 // ── Apply conditional formatting ──────────────────────────────────────────────
-function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow,numP,division) {
+// Consecutive rows that share a mode: [{mode, runs:[{start,len}]}] (start = 0-based offset)
+function groupRuns(modes) {
+  var groups={}, order=[];
+  for(var i=0;i<modes.length;i++){
+    var m=modes[i];
+    if(!groups[m]){ groups[m]={mode:m,runs:[]}; order.push(m); }
+    var runs=groups[m].runs, last=runs[runs.length-1];
+    if(last&&last.start+last.len===i) last.len++; else runs.push({start:i,len:1});
+  }
+  return order.map(function(m){ return groups[m]; });
+}
+
+// modes: catchMode per roster row (rosterCatchModes). Without it every row
+// gets the division's under-18 rule.
+function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow,numP,division,modes) {
+  if(!modes||modes.length!==numP){
+    var dm=catchMode(division,0,false);
+    modes=[]; for(var mi=0;mi<numP;mi++) modes.push(dm);
+  }
   var iDO   =colIdx(cols,"DO");
   var iP    =colIdx(cols,"P");
   var iStart=colIdx(cols,"Start");
   var iStat =colIdx(cols,"STATUS");
   var iC    =colIdx(cols,"C");
-  var noPitchCatch=(division==="AYC U16"||division==="AYC U18"||
-                    division==="AWC"||division==="AYWC");
-
   var rules=[];
 
   games.forEach(function(g,gi){
@@ -760,72 +815,51 @@ function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow
           .setRanges([startRange]).build());
       }
 
-      // ── C column: black when ⛔ (can't pitch = can't catch for AYC/AWC/AYWC)
-      //             black when ⛔ Rest/Ineligible for all divisions
-      //             pink when ⚠️ flag
+      // ── C column, by each player's pitcher/catcher rule (catchMode) ──
+      //   strict: black when ⛔ (pitched = can't catch today), amber when rest days
+      //   bq36:   black once Start is 31+ in this or an earlier game today (BQ 36.2)
+      //   ll:     yellow when 41+ pitches (this game or game 1 today)
+      //   adult:  never blacked out - 18+ may pitch and catch on the same day
+      //   all:    pink when ⚠️ Review
       if(iC>=0){
-        var cRange=sh.getRange(firstRow,base+iC,numP,1);
-        // For AYC/AWC/AYWC: C blacks out on ⛔ (no pitch-and-catch same day —
-        // if ⛔ Ineligible they pitched in G1 so can't catch G2 either)
-        // For LL/IL/JL/SL: pitching rest does NOT prevent catching — only the
-        // 41+ pitch yellow rule restricts catching, handled separately below.
-        if(noPitchCatch){
-          rules.push(SpreadsheetApp.newConditionalFormatRule()
-            .whenFormulaSatisfied('=LEFT('+statLetter+firstRow+',1)="⛔"')
-            .setBackground("#222222").setFontColor("#888888")
-            .setRanges([cRange]).build());
+        var stLet=iStart>=0?colLetter(base+iStart):null;
+        var pLet=iP>=0?colLetter(base+iP):null;
+        var g1Base=null;
+        if(g.gameNum===2){
+          games.forEach(function(prev,pi){
+            if(prev.dayIdx===g.dayIdx&&prev.gameNum===1) g1Base=ROSTER_COLS+pi*GAME_COLS+1;
+          });
         }
-        // For AYC/AWC/AYWC: C also blacks out when STATUS shows any rest days
-        if(noPitchCatch){
-          rules.push(SpreadsheetApp.newConditionalFormatRule()
-            .whenFormulaSatisfied('=AND('+statLetter+firstRow+'<>"",'+statLetter+firstRow+'<>"Nil",LEFT('+statLetter+firstRow+',1)<>"⚠",LEFT('+statLetter+firstRow+',1)<>"⛔")')
-            .setBackground("#ffe0b0").setFontColor("#7a4000")
-            .setRanges([cRange]).build());
-        }
-        // ── Yellow: can't catch due to 41+ pitch rule (LL/IL/JL/SL only) ──
-        // Uses OR(Start>=41, P>=41) — whichever is entered first triggers the warning
-        if(!noPitchCatch && (iStart>=0||iP>=0)){
-          var startLet41=iStart>=0?colLetter(base+iStart):null;
-          var pLet41=iP>=0?colLetter(base+iP):null;
-          var parts41=[];
-          if(startLet41) parts41.push(startLet41+firstRow+'>=41');
-          if(pLet41)     parts41.push(pLet41+firstRow+'>=41');
-          var cond41same=parts41.length>1?'OR('+parts41.join(',')+')'
-                                         :parts41[0];
-          // Same game: this game's Start or P >= 41
-          rules.push(SpreadsheetApp.newConditionalFormatRule()
-            .whenFormulaSatisfied('='+cond41same)
-            .setBackground('#fff0a0').setFontColor('#7a5000')
-            .setRanges([cRange]).build());
-          // Game 2: game 1 of same day had Start or P >= 41
-          if(g.gameNum===2){
-            var g1cf=null; var g1cfIdx=-1;
-            games.forEach(function(prev,pi){
-              if(prev.dayIdx===g.dayIdx&&prev.gameNum===1){g1cf=prev;g1cfIdx=pi;}
-            });
-            if(g1cf!==null){
-              var g1cfBase=ROSTER_COLS+g1cfIdx*GAME_COLS+1;
-              var g1StartLet=iStart>=0?colLetter(g1cfBase+iStart):null;
-              var g1PLet=iP>=0?colLetter(g1cfBase+iP):null;
-              var g1parts41=[];
-              if(g1StartLet) g1parts41.push(g1StartLet+firstRow+'>=41');
-              if(g1PLet)     g1parts41.push(g1PLet+firstRow+'>=41');
-              if(g1parts41.length>0){
-                var cond41g1=g1parts41.length>1?'OR('+g1parts41.join(',')+')'
-                                                :g1parts41[0];
-                rules.push(SpreadsheetApp.newConditionalFormatRule()
-                  .whenFormulaSatisfied('='+cond41g1)
-                  .setBackground('#fff0a0').setFontColor('#7a5000')
-                  .setRanges([cRange]).build());
-              }
+        groupRuns(modes).forEach(function(grp){
+          var a=firstRow+grp.runs[0].start;   // anchor row for relative formulas
+          var ranges=grp.runs.map(function(r){ return sh.getRange(firstRow+r.start,base+iC,r.len,1); });
+          var add=function(formula,bg,fg){
+            rules.push(SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula)
+              .setBackground(bg).setFontColor(fg).setRanges(ranges).build());
+          };
+          if(grp.mode==="strict"){
+            add('=LEFT('+statLetter+a+',1)="⛔"',"#222222","#888888");
+            add('=AND('+statLetter+a+'<>"",'+statLetter+a+'<>"Nil",LEFT('+statLetter+a+',1)<>"⚠",LEFT('+statLetter+a+',1)<>"⛔")',"#ffe0b0","#7a4000");
+          } else if(grp.mode==="bq36"){
+            var over=[];
+            if(stLet) over.push(stLet+a+'>=31');
+            if(g1Base!==null&&iStart>=0) over.push(colLetter(g1Base+iStart)+a+'>=31');
+            if(over.length) add('='+(over.length>1?'OR('+over.join(',')+')':over[0]),"#222222","#888888");
+          } else if(grp.mode==="ll"){
+            var p41=[];
+            if(stLet) p41.push(stLet+a+'>=41');
+            if(pLet)  p41.push(pLet+a+'>=41');
+            if(p41.length) add('='+(p41.length>1?'OR('+p41.join(',')+')':p41[0]),'#fff0a0','#7a5000');
+            if(g1Base!==null){
+              var g41=[];
+              if(iStart>=0) g41.push(colLetter(g1Base+iStart)+a+'>=41');
+              if(iP>=0)     g41.push(colLetter(g1Base+iP)+a+'>=41');
+              if(g41.length) add('='+(g41.length>1?'OR('+g41.join(',')+')':g41[0]),'#fff0a0','#7a5000');
             }
           }
-        }
-        // Pink when flag — lowest C priority
-        rules.push(SpreadsheetApp.newConditionalFormatRule()
-          .whenFormulaSatisfied('=LEFT('+statLetter+firstRow+',1)="⚠"')
-          .setBackground("#ffeeee").setFontColor("#cc0000")
-          .setRanges([cRange]).build());
+          add('=LEFT('+statLetter+a+',1)="⚠"',"#ffeeee","#cc0000");
+        });
+
       }
     }
 
@@ -915,8 +949,8 @@ function getDivisionInstructions(division, qld, womensDiv) {
     consecutiveRule="A player cannot pitch on three consecutive calendar days.\nThree Short assignments on successive days require one day's rest (Technical Norms 17.4).";
     specialRules="No Defensive Outs (DO) requirement (Technical Norms 16.1).";
   } else if(isAWC){
-    pitchLimits="Players UNDER 18 at tournament start: 95 pitches per day maximum.\nPlayers aged 18 OR OLDER at tournament start: no pitch limit and no rest requirements apply.";
-    restTiers="For players under 18:\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-75 pitches) — 3 calendar days rest\nMaximum (76+ pitches) — 4 calendar days rest\n\nPlayers 18+ — no limits apply.";
+    pitchLimits="Players 16-17 at tournament start: 105 pitches per day maximum (U18 table, Technical Norms 17.2).\nPlayers 15 and under: 95 pitches per day maximum (17.1.4).\nPlayers aged 18 OR OLDER at tournament start: no pitch limit and no rest requirements apply.";
+    restTiers="Players 16-17:\nShort (1-30 pitches) - 0 days rest\nModerate (31-45 pitches) - 1 calendar day rest\nSubstantial (46-60 pitches) - 2 calendar days rest\nMajor (61-80 pitches) - 3 calendar days rest\nMaximum (81+ pitches) - 4 calendar days rest\n\nPlayers 15 and under:\nShort (1-30 pitches) - 0 days rest\nModerate (31-45 pitches) - 1 calendar day rest\nSubstantial (46-60 pitches) - 2 calendar days rest\nMajor (61-75 pitches) - 3 calendar days rest\nMaximum (76+ pitches) - 4 calendar days rest\n\nPlayers 18+ - no limits apply.";
     twoGameRule="Players under 18 may only pitch one outing per day.\nPlayers aged 18 or older are not subject to the one-outing-per-day restriction.";
     catchingRules="Players under 18 may not pitch and catch on the same calendar day.\nEXCEPTION: Players aged 18 or over are exempt from the pitcher/catcher restriction.";
     consecutiveRule="Players under 18 cannot pitch on three consecutive calendar days.\nThree Short assignments on successive days require one day's rest.\nPlayers aged 18 or older are not subject to consecutive day restrictions.";
@@ -929,7 +963,7 @@ function getDivisionInstructions(division, qld, womensDiv) {
     pitchLimits="BQ Women's Technical Norms (Nov 2025) 35.1:\nPlayers 13-16: 95 pitches per day maximum.\nPlayers 17 and over (Open): 120 pitches per day maximum.\nPitch limits follow the player's age, whatever tournament they are in.";
     restTiers="Players 13-16:\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-75 pitches) — 3 calendar days rest\nMaximum (76+ pitches) — 4 calendar days rest\n\nPlayers 17 and over (Open):\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-80 pitches) — 3 calendar days rest\nMaximum (81-105 pitches) — 4 calendar days rest\n106+ pitches — 5 calendar days rest\n\nModerate, Substantial and Major also need 1 day's rest from catching. Maximum needs 1 day's rest from any defensive role (DH, pinch hitter or pinch runner only).\nRest carries over to the next BQ tournament (e.g. Women's into Youth Women's).";
     twoGameRule="A player once removed as a pitcher may not pitch again in the same day (BQ 35.12).\nOnce pitches are recorded in Game 1, Game 2 pitch cells are blacked out.";
-    catchingRules="Under 18 only (BQ 36): a player who catches 4 or more innings may not pitch that day, and a pitcher who goes past a Short assignment (31+ pitches) may not catch that day.\nThe tracker flags any pitching and catching on the same day for under 18s for ⚠️ Review.\nPlayers 18 and over: no pitcher/catcher restriction.";
+    catchingRules="Under 18 only (BQ 36): a player who catches 4 or more innings may not pitch that day, and a pitcher who goes past a Short assignment (31+ pitches) may not catch that day.\nUnder 18s: catching 4+ innings shows ⛔ No pitching for the rest of the day; once a game's Start reaches 31, the C cells for that day turn black and any catching shows ⚠️ Review.\nPlayers 18 and over (and players with no date of birth): no pitcher/catcher restriction - their C cells are never blacked out.";
     consecutiveRule="Three Short assignments on consecutive days need 1 day's rest from pitching and catching (BQ 35.9).\nThe tracker blacks out a third consecutive day of pitching.";
     specialRules=(womensDiv===2
       ? "Division 2 (BQ Women's 12.1.2): players must be 14 before the tournament starts.\n6 innings or 1 hr 45 min, whichever comes first (23.2). A new inning does not start with under 5 minutes left.\nRun limit: max 6 runs per inning for the first 3 innings (24.1). A ground-rule double or over-the-fence home run that drives in more than 6 counts all its runs, then the side is out."
@@ -1018,7 +1052,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   write(row,"Team tabs","Each team has its own tab at the bottom. Click a team name to open their tracker.",false);row++;
   write(row,"Entering data","After each game enter Start (first pitch to last batter), P (total pitches), C (innings caught), and DO if applicable. Everything else is automatic.\n\nEntry order matters for pitcher/catcher combinations: always enter the role the player performed first. If they pitched first then caught, enter Start before C. If they caught first then pitched, enter C before Start. The system uses entry order to determine eligibility.",false);row++;
   write(row,"Automatic updates","STATUS, colours, and blackouts update instantly as you type. No scripts or triggers — works for anyone who opens the sheet.",false);row++;
-  write(row,"Black cells","A black cell means the player is ineligible to pitch in that game. The STATUS cell shows the reason. Do not enter data in black cells.",false);row++;
+  write(row,"Black cells","Black Start, P and STATUS cells mean the player may not pitch in that game; the STATUS cell shows the reason. A black C cell means the player may not catch in that game. Players 18 and over in Women's divisions are never blocked from catching.",false);row++;
   blank(row);row++;
 
   heading(row,"WHAT TO ENTER IN EACH COLUMN");row++;
@@ -1028,8 +1062,8 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   }
   write(row,"Start  (First Pitch to Last Batter)","The pitch NUMBER of the first pitch thrown to the last batter faced. Enter this before P — it is the only value used to determine rest requirements. STATUS calculates automatically once Start is entered.",true);row++;
   write(row,"P  (Total Pitches)","Total pitches thrown in this game including balls, strikes, and fouls.",true);row++;
-  write(row,"STATUS  (automatic — do not type here)","Fills automatically. Shows: Nil (no rest needed), rest days, ⛔ Rest/Ineligible (blacked out), or ⚠️ Review (human review needed).",true);row++;
-  write(row,"⛔ Ineligible — Manual Override","If ⛔ Ineligible appears incorrectly (e.g. player pitched before catching, confirmed on scorecard), you can clear it manually. Click the STATUS cell, delete its contents, then paste: ✅ Verified\n\nThe cell will show ✅ Verified in bright green. This overrides the formula for that cell only — all other cells are unaffected. Note: only do this after confirming the order of play on the official scorecard.",false);row++;
+  write(row,"STATUS  (automatic — do not type here)","Fills automatically. Shows: Nil (no rest needed), rest days, ⛔ Rest or ⛔ No pitching (blacked out), or ⚠️ Review (human review needed).",true);row++;
+  write(row,"⛔ No pitching — Manual Override","If ⛔ No pitching appears incorrectly (e.g. player pitched before catching, confirmed on scorecard), you can clear it manually. Click the STATUS cell, delete its contents, then paste: ✅ Verified\n\nThe cell will show ✅ Verified in bright green. This overrides the formula for that cell only — all other cells are unaffected. Note: only do this after confirming the order of play on the official scorecard.",false);row++;
   write(row,"C  (Innings Caught)","Number of complete innings caught in this game. Used to enforce pitcher/catcher restrictions.",true);row++;
   blank(row);row++;
 
@@ -1037,7 +1071,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   ck(row,GBG,GFG,"Nil","No rest required — player may pitch again the next day if otherwise eligible.");row++;
   ck(row,ABG,AFG,"1 Day","One full calendar day of rest required.");row++;
   ck(row,"#ffb300","#5a3000","2 / 3 / 4 Days","Multiple calendar days rest required.");row++;
-  ck(row,BBG,BFG,"⛔ Rest / Ineligible","Player cannot pitch in this game. Do not enter pitches here.");row++;
+  ck(row,BBG,BFG,"⛔ Rest / ⛔ No pitching","Player may not pitch in this game. Do not enter pitches here. Catching is shown separately by the C cell.");row++;
   ck(row,FBG,FFG,"⚠️ Review","Potential rule issue — human review required before this player pitches.");row++;
   if(hasDO){
     ck(row,GBG,GFG,"DO — YES","Completed 3 Defensive Outs.");row++;
@@ -1084,17 +1118,20 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
     "To clear a ⚠️ Review flag once checked and confirmed: the flag clears automatically when the "+
     "situation is resolved (e.g. the player does not pitch in that game and no data is entered). "+
     "If the player is confirmed eligible, no action is needed — the flag is advisory only and does not affect other calculations. "+
-    "If the player is confirmed ineligible, remove their Start and P values for that game.");row++;
+    "If the player is confirmed not allowed to pitch, remove their Start and P values for that game.");row++;
   blank(row);row++;
   subheading(row,"Flag  —  Meaning  —  Action required");row++;
   write(row,"⚠️ Review (pitches)","Pitcher threw 21 or more pitches in Game 1 and pitches are entered for Game 2, OR catching and pitching restrictions may have been breached. Review before allowing the player to pitch.",true);row++;
   if(division==="JL"){
-    write(row,"⛔ Ineligible","Game 2 blacked out. Either League Age 12 restriction applies, or Start value in Game 1 exceeded 30.",true);row++;
+    write(row,"⛔ No pitching","Game 2 blacked out. Either League Age 12 restriction applies, or Start value in Game 1 exceeded 30.",true);row++;
   }
   if(division==="SL"){
-    write(row,"⛔ Ineligible","Start value in Game 1 exceeded 30 — player ineligible to pitch in Game 2.",true);row++;
+    write(row,"⛔ No pitching","Start value in Game 1 exceeded 30 - player may not pitch in Game 2.",true);row++;
   }
   write(row,"⛔ Rest","Player is within a mandatory rest period based on their Start value from a previous day.",true);row++;
+  if(division==="AYC U16"||division==="AYC U18"||division==="AWC"||division==="AYWC"){
+    write(row,"⛔ No pitching","Player may not pitch in this game (e.g. already pitched today - one outing per day, or caught 4 or more innings). It does not stop them catching or fielding.",true);row++;
+  }
   blank(row);row++;
 
   if(ladderSystem){
