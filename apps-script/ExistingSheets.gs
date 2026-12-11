@@ -7,8 +7,8 @@
 //                the ladder existed
 //   setFinalsTeams - change how many teams advance to finals
 //   setLadderSystem - change the ladder rules, keeping the results entered
-//   applyDefaultAges - rebuild STATUS formulas for players with no DOB, after
-//                      the default age changed (Women's: no DOB = over 18)
+//   applyDefaultAges - rebuild every player's STATUS formulas and colour rules
+//                      with the current rules (keeps pitching data and overrides)
 //   setPlayerDob   - add or fix a player's date of birth and rebuild their
 //                    STATUS formulas for the new age
 // ═══════════════════════════════════════════════════════════════════════
@@ -88,6 +88,15 @@ function readRoster(sh) {
     var m=String(notes[i][0]||"").match(/DOB:(\d{4}-\d{2}-\d{2})/);
     return { row:TEAM_FIRST_ROW+i, surname:v[0], firstName:v[1], number:v[2], dob:m ? m[1] : "" };
   });
+}
+
+// Redraw a team tab's colour rules (the catching column follows each player's age)
+function refreshTeamFormatting(sh, team, cfg) {
+  var n=countRosterRows(sh);
+  if(!n) return;
+  var cols=getGameColumns(cfg.division);
+  applyConditionalFormatting(sh,buildGameList(team.days||[]),cols,TEAM_ROSTER_COLS,cols.length,TEAM_FIRST_ROW,n,cfg.division,
+    rosterCatchModes(sh,TEAM_FIRST_ROW,n,cfg.division,cfg.startDate,!!cfg.qldNorms,cfg.womensDiv||null));
 }
 
 function findTeam(cfg, name) {
@@ -191,7 +200,7 @@ function addPlayersToSheet(data) {
     // Redraw borders and colour rules over the whole, larger roster
     sh.getRange(TEAM_FIRST_ROW,1,total,totalCols).setBorder(false,false,false,false,false,false);
     applyTeamBorders(sh,games,cols,TEAM_ROSTER_COLS,GAME_COLS,total,totalCols);
-    applyConditionalFormatting(sh,games,cols,TEAM_ROSTER_COLS,GAME_COLS,TEAM_FIRST_ROW,total,division);
+    refreshTeamFormatting(sh,team,cfg);
     SpreadsheetApp.flush();
 
     team.players=(team.players||[]).concat(players);
@@ -315,6 +324,7 @@ function setPlayerDob(data) {
     sh.getRange(row,1).setNote("DOB:"+dob);
     applyStatusFormulas(sh,[{dob:dob}],games,cols,division,cfg.startDate,getDivisionTiers(division),
       TEAM_ROSTER_COLS,cols.length,row,1,!!cfg.qldNorms,womensDiv);
+    refreshTeamFormatting(sh,team,cfg);
     SpreadsheetApp.flush();
 
     var i=row-TEAM_FIRST_ROW;
@@ -379,10 +389,10 @@ function setLadderSystemOnSheet(data) {
   return { ladderSystem:system, results:rows.length };
 }
 
-// ── applyDefaultAges ──────────────────────────────────────────────────────────
-// Players added without a date of birth have the default age of the time fixed
-// into their STATUS formulas. This rebuilds them with today's default. Players
-// with a DOB, and pitching data already entered, are not changed.
+// ── applyDefaultAges (rebuild) ────────────────────────────────────────────────
+// Rebuilds every player's STATUS formulas and the team tabs' colour rules with
+// the current rules (default age for players with no DOB, pitcher/catcher
+// rule, labels). Pitching data and any "✅ Verified" override are kept.
 function applyDefaultAges(data) {
   var ss=openTracker(data.sheetUrl);
   var lock=LockService.getScriptLock();
@@ -396,14 +406,28 @@ function applyDefaultAges(data) {
       var sh=ss.getSheetByName(team.name);
       if(!sh) return;
       var games=buildGameList(team.days||[]);
-      var n=0;
-      readRoster(sh).forEach(function(p){
-        if(p.dob||!(p.surname||p.firstName)) return;
-        applyStatusFormulas(sh,[{dob:""}],games,cols,division,cfg.startDate,getDivisionTiers(division),
-          TEAM_ROSTER_COLS,cols.length,p.row,1,!!cfg.qldNorms,womensDiv);
-        n++;
-      });
-      if(n){ updated+=n; teamsDone.push(team.name+" ("+n+")"); }
+      var roster=readRoster(sh);
+      if(!roster.length) return;
+      // Keep any "✅ Verified" a scorer typed over a STATUS formula
+      var iStat=colIdx(cols,"STATUS"), keep=[];
+      if(iStat>=0){
+        var w=TEAM_ROSTER_COLS+games.length*cols.length;
+        var rng=sh.getRange(TEAM_FIRST_ROW,1,roster.length,w);
+        var f=rng.getFormulas(), v=rng.getValues();
+        games.forEach(function(g,gi){
+          var c=TEAM_ROSTER_COLS+gi*cols.length+iStat;
+          for(var r=0;r<roster.length;r++){
+            if(!f[r][c]&&String(v[r][c]).trim()!=="") keep.push([TEAM_FIRST_ROW+r,c+1,v[r][c]]);
+          }
+        });
+      }
+      applyStatusFormulas(sh,roster.map(function(p){ return {dob:p.dob}; }),games,cols,division,cfg.startDate,
+        getDivisionTiers(division),TEAM_ROSTER_COLS,cols.length,TEAM_FIRST_ROW,roster.length,!!cfg.qldNorms,womensDiv);
+      keep.forEach(function(k){ sh.getRange(k[0],k[1]).setValue(k[2]); });
+      refreshTeamFormatting(sh,team,cfg);
+      var n=roster.filter(function(p){ return !p.dob&&(p.surname||p.firstName); }).length;
+      updated+=roster.length;
+      teamsDone.push(team.name+" ("+roster.length+" players, "+n+" with no DOB)");
     });
     SpreadsheetApp.flush();
   } finally {
