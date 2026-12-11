@@ -24,7 +24,7 @@ With AWC + QLD ticked, the form asks for the Women's Division. Titles show "Wome
 | Age (12.1) | 15 before the tournament | 14 before the tournament |
 | Game length (23) | 7 innings or 2 hours | 6 innings or 1 hr 45 min |
 | Run limit (24.1) | None | Max 6 runs an inning, innings 1-3 |
-| Players with no DOB | Treated as 17 (Open table) | Treated as 15 (13-16 table) |
+| Players with no DOB | Treated as over 18 (Open table) | Treated as over 18 (Open table) |
 
 Division 2 uses 6 regulation innings if a ladder rule set that needs innings is chosen. Rosters (12-14),
 pitching tables and the BQ ladder are the same for both. The run limit is in the instructions only.

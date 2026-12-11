@@ -7,6 +7,8 @@
 //                the ladder existed
 //   setFinalsTeams - change how many teams advance to finals
 //   setLadderSystem - change the ladder rules, keeping the results entered
+//   applyDefaultAges - rebuild STATUS formulas for players with no DOB, after
+//                      the default age changed (Women's: no DOB = over 18)
 //   setPlayerDob   - add or fix a player's date of birth and rebuild their
 //                    STATUS formulas for the new age
 // ═══════════════════════════════════════════════════════════════════════
@@ -375,4 +377,37 @@ function setLadderSystemOnSheet(data) {
     lock.releaseLock();
   }
   return { ladderSystem:system, results:rows.length };
+}
+
+// ── applyDefaultAges ──────────────────────────────────────────────────────────
+// Players added without a date of birth have the default age of the time fixed
+// into their STATUS formulas. This rebuilds them with today's default. Players
+// with a DOB, and pitching data already entered, are not changed.
+function applyDefaultAges(data) {
+  var ss=openTracker(data.sheetUrl);
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  var updated=0, teamsDone=[];
+  try {
+    var cfg=readConfig(ss);
+    var division=cfg.division, womensDiv=cfg.womensDiv||null;
+    var cols=getGameColumns(division);
+    (cfg.teams||[]).forEach(function(team){
+      var sh=ss.getSheetByName(team.name);
+      if(!sh) return;
+      var games=buildGameList(team.days||[]);
+      var n=0;
+      readRoster(sh).forEach(function(p){
+        if(p.dob||!(p.surname||p.firstName)) return;
+        applyStatusFormulas(sh,[{dob:""}],games,cols,division,cfg.startDate,getDivisionTiers(division),
+          TEAM_ROSTER_COLS,cols.length,p.row,1,!!cfg.qldNorms,womensDiv);
+        n++;
+      });
+      if(n){ updated+=n; teamsDone.push(team.name+" ("+n+")"); }
+    });
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  return { updated:updated, teams:teamsDone, defaultAge:getDefaultAge(cfg.division, cfg.womensDiv||null) };
 }

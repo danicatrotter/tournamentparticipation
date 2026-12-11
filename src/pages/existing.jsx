@@ -63,7 +63,7 @@ export default function ExistingTracker() {
     if (!filled.length) { setPlayerMsg({ok:false,text:"Enter at least one player's name."}); return; }
     if (filled.length > room) { setPlayerMsg({ok:false,text:`${teamName} only has room for ${room} more player(s).`}); return; }
     const missingDob = filled.filter(p=>!p.dob).length;
-    if (missingDob && !confirm(`${missingDob} player(s) have no date of birth. Their pitching rules will use the division's default age. Continue?`)) return;
+    if (missingDob && !confirm(`${missingDob} player(s) have no date of birth. Their pitching rules will use the division's default age${info&&info.division==="AWC" ? " (Women's: treated as over 18)" : ""}. Continue?`)) return;
     setBusy("players"); setPlayerMsg(null);
     try {
       const data = await callApi({ action:"addPlayers", sheetUrl, teamName, players:filled });
@@ -269,7 +269,7 @@ export default function ExistingTracker() {
                 </div>
               </div>
               {dobPlayer && (
-                <div style={sub}>Currently: {dobPlayer.dob || "no date of birth (the division's default age is used)"}</div>
+                <div style={sub}>Currently: {dobPlayer.dob || (info.division==="AWC" ? "no date of birth (treated as over 18)" : "no date of birth (the division's default age is used)")}</div>
               )}
               <button style={{...btn(),marginTop:14}}
                 disabled={busy==="dob"||!dobPlayer||!dobValue||dobValue===dobPlayer?.dob} onClick={saveDob}>

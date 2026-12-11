@@ -19,6 +19,7 @@ function doPost(e) {
     else if(data.action==="setFinalsTeams")   result=setFinalsTeams(data);
     else if(data.action==="setLadderSystem")  result=setLadderSystemOnSheet(data);
     else if(data.action==="setPlayerDob")     result=setPlayerDob(data);
+    else if(data.action==="applyDefaultAges") result=applyDefaultAges(data);
     else if(data.action==="recalculate")      result=recalculateFromSite(data);
     else                                result={ url:createTournamentSheet(data) };
     // Keep the Ladder's "Recalculate" link pointing at the web form's address
@@ -182,9 +183,12 @@ function getMaxPlayers(division, qld) {
   return {LL:14,IL:14,JL:14,SL:16,"AYC U16":20,"AYC U18":20,AWC:18,AYWC:16}[division]||16;
 }
 
+// Age used when a player has no date of birth. Women's (AWC, both divisions):
+// treated as over 18. Enter a DOB for every under-18 player.
+var ADULT_DEFAULT_AGE = 18;
 function getDefaultAge(division, womensDiv) {
-  if(division==="AWC"&&womensDiv===2) return 15; // Division 2 is 14+, mostly juniors
-  return {LL:12,IL:12,JL:13,SL:15,"AYC U16":15,"AYC U18":17,AWC:17,AYWC:15}[division]||15;
+  if(division==="AWC") return ADULT_DEFAULT_AGE;
+  return {LL:12,IL:12,JL:13,SL:15,"AYC U16":15,"AYC U18":17,AYWC:15}[division]||15;
 }
 
 // ── Main creator ──────────────────────────────────────────────────────────────
