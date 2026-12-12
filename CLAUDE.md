@@ -67,6 +67,17 @@ Finals brackets: https://www.littleleague.org/downloads/double-elimination-tourn
 - Forfeits are usually recorded 6-0 (LL) or 7-0 (IL/JL/SL), only by Tournament
   Committee decree.
 
+## Pitching rules (Australian divisions; tested in `apps-script/StatusRules.test.js`)
+
+- BA 17.4/17.5 and BQ 35.9: a 3rd consecutive day of pitching is allowed, Short
+  only ("Short only", ⚠️ Review if Start > 30); the 4th day is rest from pitching
+  AND catching ("⛔ Rest, no catching"). LL divisions still black out the 3rd day.
+- Day after a Maximum: DH/PH/PR only (BA 17.2.1, BQ 35.10). QLD Women's: no catching
+  the day after a Moderate or more (BQ 35.9). Any pitch is an assignment (Start or P).
+- Same day (BA 17.6, 17.2.2, 18.1): pitched in game 1 = "⛔ No pitch or catch" in
+  game 2; 46+ = "⛔ DH/PH/PR only"; caught in game 1 = "⛔ No pitching".
+- Any change to these rules needs a matching test in `StatusRules.test.js`.
+
 ## Conventions
 
 - Apps Script code is ES5-style (`var`, `function`), no build step.

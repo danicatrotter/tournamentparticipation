@@ -424,6 +424,10 @@ function applyDefaultAges(data) {
       applyStatusFormulas(sh,roster.map(function(p){ return {dob:p.dob}; }),games,cols,division,cfg.startDate,
         getDivisionTiers(division),TEAM_ROSTER_COLS,cols.length,TEAM_FIRST_ROW,roster.length,!!cfg.qldNorms,womensDiv);
       keep.forEach(function(k){ sh.getRange(k[0],k[1]).setValue(k[2]); });
+      // STATUS labels such as "⛔ Rest, DH/PH/PR only" need the wider column
+      if(iStat>=0) games.forEach(function(g,gi){
+        sh.setColumnWidth(TEAM_ROSTER_COLS+gi*cols.length+iStat+1,cols[iStat].width);
+      });
       refreshTeamFormatting(sh,team,cfg);
       var n=roster.filter(function(p){ return !p.dob&&(p.surname||p.firstName); }).length;
       updated+=roster.length;
