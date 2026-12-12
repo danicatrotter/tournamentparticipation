@@ -21,6 +21,7 @@ function doPost(e) {
     else if(data.action==="setPlayerDob")     result=setPlayerDob(data);
     else if(data.action==="applyDefaultAges") result=applyDefaultAges(data);
     else if(data.action==="recalculate")      result=recalculateFromSite(data);
+    else if(data.action==="renameTeam")       result=renameTeam(data);
     else                                result={ url:createTournamentSheet(data) };
     // Keep the Ladder's "Recalculate" link pointing at the web form's address
     if(data.action&&data.action!=="recalculate"&&data.sheetUrl&&data.siteUrl){
@@ -42,7 +43,7 @@ function doPost(e) {
 function checkScriptFiles() {
   var missing=[];
   if(typeof computeLadder!=="function")    missing.push("Ladder.gs");
-  if(typeof listTrackerTeams!=="function") missing.push("ExistingSheets.gs");
+  if(typeof listTrackerTeams!=="function"||typeof renameTeam!=="function") missing.push("ExistingSheets.gs (latest version)");
   if(missing.length) throw new Error("The Apps Script project is missing "+missing.join(" and ")+
     ". Add it in the Apps Script editor (+ → Script), paste in the code, save, then Deploy → Manage deployments → New version.");
 }
@@ -1085,7 +1086,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   blank(row);row++;
 
   heading(row,"HOW TO USE THIS SPREADSHEET");row++;
-  write(row,"Team tabs","Each team has its own tab at the bottom. Click a team name to open their tracker.",false);row++;
+  write(row,"Team tabs","Each team has its own tab at the bottom. Click a team name to open their tracker.\nTo rename a team, use Rename Team on the website's Existing Tracker screen. Renaming a tab by hand disconnects it from the Results, Ladder and tracker tools.",false);row++;
   write(row,"Entering data","After each game enter Start (first pitch to last batter), P (total pitches), C (innings caught), and DO if applicable. Everything else is automatic.\n\nEntry order matters for pitcher/catcher combinations: always enter the role the player performed first. If they pitched first then caught, enter Start before C. If they caught first then pitched, enter C before Start. The system uses entry order to determine eligibility.",false);row++;
   write(row,"Automatic updates","STATUS, colours, and blackouts update instantly as you type. No scripts or triggers — works for anyone who opens the sheet.",false);row++;
   write(row,"Black cells","Black Start, P and STATUS cells mean the player may not pitch in that game; the STATUS cell shows the reason. A black C cell means the player may not catch in that game. Players 18 and over in Women's divisions are never blocked from catching.",false);row++;

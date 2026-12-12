@@ -11,6 +11,8 @@
 //                      with the current rules (keeps pitching data and overrides)
 //   setPlayerDob   - add or fix a player's date of birth and rebuild their
 //                    STATUS formulas for the new age
+//   renameTeam     - rename a team: its tab, the stored setup, every Results
+//                    row, the Results dropdowns and the Ladder
 // ═══════════════════════════════════════════════════════════════════════
 
 var TEAM_FIRST_ROW   = 4;
@@ -438,4 +440,90 @@ function applyDefaultAges(data) {
     lock.releaseLock();
   }
   return { updated:updated, teams:teamsDone, defaultAge:getDefaultAge(cfg.division, cfg.womensDiv||null) };
+}
+
+// ── renameTeam ────────────────────────────────────────────────────────────────
+// The stored setup, the Results rows and the Ladder all match teams by name, so
+// a team is renamed everywhere at once. A tab already renamed by hand (the old
+// name's tab is gone and a tab with the new name exists) is picked up as is.
+function renameTeam(data) {
+  var ss=openTracker(data.sheetUrl);
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    return renameTeamInSpreadsheet(ss, data.oldName, data.newName);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Problem with a new team name, or "" if it can be used
+function teamNameProblem(cfg, oldName, newName) {
+  if(!newName) return "Enter the new team name.";
+  if(newName.length>90) return "Team names can be at most 90 characters.";
+  if(/[\[\]*?:\/\\]/.test(newName)) return "Team names can't contain [ ] * ? : / or \\.";
+  var lower=newName.toLowerCase();
+  var clash=(cfg.teams||[]).some(function(t){ return t.name!==oldName&&String(t.name).toLowerCase()===lower; });
+  if(clash) return 'Another team is already called "'+newName+'".';
+  var reserved=[CONFIG_SHEET,RESULTS_SHEET,LADDER_SHEET].some(function(n){ return n.toLowerCase()===lower; })||
+    lower.indexOf("📋 instructions")===0;
+  if(reserved) return '"'+newName+'" is used by the tracker itself. Choose another name.';
+  return "";
+}
+
+// Results rows with oldName in Home (col 3) or Away (col 5): [[row, col], ...]
+function resultCellsForTeam(values, oldName) {
+  var cells=[];
+  values.forEach(function(r,i){
+    if(String(r[2]).trim()===oldName) cells.push([RESULTS_FIRST_ROW+i,3]);
+    if(String(r[4]).trim()===oldName) cells.push([RESULTS_FIRST_ROW+i,5]);
+  });
+  return cells;
+}
+
+function renameTeamInSpreadsheet(ss, oldName, newName) {
+  oldName=String(oldName||"").trim();
+  newName=String(newName||"").trim().replace(/\s+/g," ");
+  var cfg=readConfig(ss);
+  var team=findTeam(cfg, oldName);
+  if(!team) throw new Error('There is no team called "'+oldName+'" in this tracker.');
+  if(newName===oldName) throw new Error("The new name is the same as the current one.");
+  var problem=teamNameProblem(cfg, oldName, newName);
+  if(problem) throw new Error(problem);
+
+  var oldTab=ss.getSheetByName(oldName), newTab=ss.getSheetByName(newName);
+  var otherTeamTab=newTab&&newTab!==oldTab&&(cfg.teams||[]).some(function(t){ return t.name===newName; });
+  if(otherTeamTab) throw new Error('Another team is already called "'+newName+'".');
+  if(oldTab&&newTab&&newTab!==oldTab)
+    throw new Error('There is already a tab called "'+newName+'". Rename or delete that tab first.');
+  if(!oldTab&&!newTab)
+    throw new Error('The "'+oldName+'" tab is missing. Rename the tab back to "'+oldName+'", or to "'+newName+'", and try again.');
+  if(oldTab) oldTab.setName(newName);
+
+  team.name=newName;
+  writeConfig(ss,cfg);
+
+  // Results: dropdowns first (a value outside the list is rejected), then the rows
+  var results=ss.getSheetByName(RESULTS_SHEET), renamed=0;
+  if(results){
+    var last=results.getLastRow();
+    var rows=Math.max(0,last-RESULTS_FIRST_ROW+1);
+    var validRows=Math.max(rows,results.getMaxRows()-RESULTS_FIRST_ROW+1);
+    if(validRows>0){
+      var teamRule=SpreadsheetApp.newDataValidation()
+        .requireValueInList(cfg.teams.map(function(t){ return t.name; }),true)
+        .setAllowInvalid(false).setHelpText("Pick a team from the list.").build();
+      results.getRange(RESULTS_FIRST_ROW,3,validRows,1).setDataValidation(teamRule);
+      results.getRange(RESULTS_FIRST_ROW,5,validRows,1).setDataValidation(teamRule);
+    }
+    if(rows>0){
+      var vals=results.getRange(RESULTS_FIRST_ROW,1,rows,RESULTS_COLS).getValues();
+      resultCellsForTeam(vals, oldName).forEach(function(rc){
+        results.getRange(rc[0],rc[1]).setValue(newName); renamed++;
+      });
+    }
+  }
+  if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss);
+  SpreadsheetApp.flush();
+  return { oldName:oldName, newName:newName, resultsRenamed:renamed, tabWasRenamed:!oldTab };
 }
