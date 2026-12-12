@@ -72,7 +72,7 @@ function getGameColumns(division) {
   if (hasDO) cols.push({ key:"DO",    label:"DO",    width:44  }); // fits "YES"
   cols.push(   { key:"Start", label:"Start", width:42  }); // fits 3 digits
   cols.push(   { key:"P",     label:"P",     width:38  }); // fits 3 digits
-  cols.push(   { key:"STATUS",label:"STATUS",width:110 }); // fits "⛔ No pitching"
+  cols.push(   { key:"STATUS",label:"STATUS",width:150 }); // fits "⛔ Rest, DH/PH/PR only"
   cols.push(   { key:"C",     label:"C",     width:38  }); // fits 3 digits
   return cols;
 }
@@ -85,9 +85,14 @@ function colIdx(cols, key) {
 // STATUS label when a player may not pitch in this game (catching is a separate check)
 var NO_PITCHING = "⛔ No pitching";
 
-// Pitcher/catcher rule that applies to a player: "adult", "bq36", "strict" or "ll"
+// Pitching rule set that applies to a player:
+//   "adult"   non-QLD AWC 18+: no pitching limits (BA 17 is under-age only)
+//   "adultbq" QLD AWC 18+: BQ 35 limits and rest; may pitch and catch the same day
+//   "bq36"    QLD AWC under 18: BQ 35 plus BQ 36 pitcher/catcher rule
+//   "strict"  AYC U16/U18, AYWC, non-QLD AWC under 18: BA 17 and 18.1
+//   "ll"      Little League divisions
 function catchMode(division, age, qld) {
-  if(division==="AWC"&&age>=18) return "adult";
+  if(division==="AWC"&&age>=18) return qld ? "adultbq" : "adult";
   if(qld&&division==="AWC") return "bq36";
   if(division==="AYC U16"||division==="AYC U18"||division==="AWC"||division==="AYWC") return "strict";
   return "ll";
@@ -505,11 +510,11 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
     // AWC 18+: no limits under Australian norms; BQ (QLD) applies the Open table instead
     var noLimit=(division==="AWC"&&age>=18&&!qld);
     var mode=catchMode(division, age, qld);
-    // "adult": AWC 18+ (BA 18.1 exception, BQ 36 is under 18 only) - no pitcher/catcher rule
-    // "bq36":  QLD AWC under 18 - BQ 36: 4+ innings caught = no pitching that day;
-    //          more than a Short assignment = no catching that day
-    // "strict": AYC/AYWC, non-QLD AWC under 18 - no pitching and catching on the same day
-    var noCatchRules=(mode==="adult");
+    // Pitcher/catcher rule by mode (see catchMode):
+    //   adult, adultbq: 18+ may pitch and catch the same day (BA 18.1 exception, BQ 36 under 18 only)
+    //   bq36:   BQ 36: 4+ innings caught = no pitching that day; more than a Short = no catching
+    //   strict: BA 18.1: no pitching and catching on the same day
+    var noCatchRules=(mode==="adult"||mode==="adultbq");
     var bq36=(mode==="bq36");
     var noPitchCatch=(mode==="strict");
     // Divisions where pitching in both games of a DH is allowed
@@ -549,23 +554,37 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
       // ── Rest days for THIS game ───────────────────────────────────────
       var thisDays  = restDaysFormula(basisExpr, tiers);
       var thisLabel = restDaysLabel(thisDays);
-      // Show rest label when Start > 0. Both blank -> empty.
-      var normalStatus = 'IF('+stRef+'>0,'+thisLabel+',"")' ;
 
-      // ── Previous days blackout ────────────────────────────────────────
-      // Collect ALL games from each previous day — not just the first.
-      // If a player only pitched in game 2 of a doubleheader, game 1
-      // has Start=0. Storing only game 1 kills the blackout condition.
-      var prevDayData={};
+      // Any pitch is an assignment (BA 17.7): Start or P above 0
+      var pitchedExpr=function(info){
+        var parts=[];
+        if(info.startLetter) parts.push(info.startLetter+R+">0");
+        if(info.pLetter)     parts.push(info.pLetter+R+">0");
+        return parts.length>1 ? "OR("+parts.join(",")+")" : parts[0];
+      };
+      var anyOf=function(parts){
+        return parts.length===1 ? parts[0] : "OR("+parts.join(",")+")";
+      };
+      var pitchedHere=pitchedExpr(gi_info);
+
+      // Games of each earlier day, keyed by dayIdx
+      var prevDayData={}, prevDayInfo={};
       gameInfo.forEach(function(prev,pgi){
         if(pgi>=gi) return;
         if(!prev.startLetter) return;
         var pd=prev.g.dayIdx;
-        if(!prevDayData[pd]) prevDayData[pd]=[];
+        if(pd===dayIdx) return;
+        if(!prevDayData[pd]){ prevDayData[pd]=[]; prevDayInfo[pd]=[]; }
         prevDayData[pd].push(prev.startLetter+R);
+        prevDayInfo[pd].push(prev);
       });
+      // Pitched on day d (any game)
+      var pitchedOnDay=function(d){
+        var infos=prevDayInfo[d];
+        return infos ? anyOf(infos.map(pitchedExpr)) : null;
+      };
 
-      // Build blackout conditions from previous days
+      // ── Rest from earlier days ───────────────────────────────────────
       var blackoutParts=[];
       Object.keys(prevDayData).forEach(function(pd){
         pd=Number(pd);
@@ -575,57 +594,77 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
         if(canPitchBothGames && stRefs.length>1){
           // JL/SL DH: sum all games on that day — combined pitch count drives rest
           var sumExpr='('+stRefs.join('+')+')';
-          var anyPitched='OR('+stRefs.map(function(s){return s+'>0';}).join(',')+')'
+          var anyPitched='OR('+stRefs.map(function(s){return s+'>0';}).join(',')+')';
           var prevDays=restDaysFormula(sumExpr,tiers);
           blackoutParts.push("AND("+anyPitched+",("+prevDays+")>="+gap+")");
         } else {
-          // All other divisions: at most one game can have pitches, treat independently
-          stRefs.forEach(function(stRef){
-            var prevDays=restDaysFormula(stRef,tiers);
-            blackoutParts.push("AND("+stRef+">0,("+prevDays+")>="+gap+")");
+          stRefs.forEach(function(ref){
+            var prevDays=restDaysFormula(ref,tiers);
+            blackoutParts.push("AND("+ref+">0,("+prevDays+")>="+gap+")");
           });
         }
       });
 
-      // 3-consecutive-days rule — any game pitched on each of the two previous days
-      var pd1games=prevDayData[dayIdx-1], pd2games=prevDayData[dayIdx-2];
-      if(pd1games&&pd2games){
-        var pd1any=pd1games.map(function(s){return s+'>0';}).join(',');
-        var pd2any=pd2games.map(function(s){return s+'>0';}).join(',');
-        if(pd1games.length>1) pd1any='OR('+pd1any+')';
-        if(pd2games.length>1) pd2any='OR('+pd2any+')';
-        blackoutParts.push('AND('+pd1any+','+pd2any+')');
+      var p1=pitchedOnDay(dayIdx-1), p2=pitchedOnDay(dayIdx-2), p3=pitchedOnDay(dayIdx-3);
+      var thirdDay=(p1&&p2) ? "AND("+p1+","+p2+")" : null;
+      var maxCond=null, noCatchParts=[];
+      if(mode==="ll"){
+        // Little League: never pitch on three consecutive days
+        if(thirdDay) blackoutParts.push(thirdDay);
+      } else {
+        // BA 17.4 / BQ 35.9: pitched on three consecutive days = 1 day's rest
+        // from pitching and catching on the 4th day
+        if(thirdDay&&p3){
+          var day4="AND("+p1+","+p2+","+p3+")";
+          blackoutParts.push(day4);
+          noCatchParts.push(day4);
+        }
+        var yest=prevDayData[dayIdx-1];
+        if(yest){
+          // BA 17.2.1 / BQ 35.10: Maximum = next day DH/PH/PR only
+          var maxFrom=tiers[3].max+1;
+          maxCond=anyOf(yest.map(function(ref){ return ref+">="+maxFrom; }));
+          // BQ 35.9 (QLD Women's): Moderate or more = 1 day's rest from catching
+          if(mode==="adultbq"||mode==="bq36")
+            noCatchParts.push(anyOf(yest.map(function(ref){ return ref+">="+(tiers[0].max+1); })));
+        }
       }
+
+      // Rest label when this game is blank; with pitches entered, the rest it earns
+      var normalStatus=(mode!=="ll"&&thirdDay)
+        ? 'IF('+pitchedHere+','+thisLabel+',IF('+thirdDay+',"Short only",""))'
+        : 'IF('+pitchedHere+','+thisLabel+',"")';
+
       // ── Game 2 same-day blocking ──────────────────────────────────────
-      var g2blockPart=null;
+      var g2blockPart=null, g2Label=NO_PITCHING, g2Formula=null;
       if(gameNum===2){
-        // Find game 1 of same day
         var g1=null;
         gameInfo.forEach(function(prev){
           if(prev.g.dayIdx===dayIdx&&prev.g.gameNum===1) g1=prev;
         });
         if(g1&&g1.startLetter){
-          var g1st=g1.startLetter?g1.startLetter+R:null;
-          var g1basis=g1st; // Start ONLY — no P fallback
-
-          if(division==="LL"||division==="IL"){
-            g2blockPart=g1basis+'>0';
-          } else if(division==="JL"){
-            g2blockPart=(age===12)
-              ? g1basis+'>0'
-              : g1basis+'>30';
+          var g1st=g1.startLetter+R;
+          var g1pitched=pitchedExpr(g1);
+          if(division==="JL"){
+            g2blockPart=(age===12) ? g1pitched : g1st+'>30';
           } else if(division==="SL"){
-            g2blockPart=g1basis+'>30';
+            g2blockPart=g1st+'>30';
           } else {
-            // AYC/AWC/AYWC — one outing per day
-            g2blockPart=g1basis+'>0';
+            // LL/IL and Australian divisions: one outing per day (BA 17.6, BQ 35.12)
+            g2blockPart=g1pitched;
+          }
+          if(mode==="strict"||mode==="bq36"){
+            // BA 17.2.2: Substantial or more in game 1 = DH/PH/PR only in game 2
+            var subst=g1st+">="+(tiers[1].max+1);
+            var pitchLabel=(mode==="strict") ? '"⛔ No pitch or catch"' : '"'+NO_PITCHING+'"';
+            g2Formula='IF('+subst+',"⛔ DH/PH/PR only",IF('+g1pitched+','+pitchLabel+',"'+NO_PITCHING+'"))';
           }
         }
-
-        // Catcher-to-pitcher block: if G1 catching ≥4 innings → ⛔ No pitching in G2
-        // Gated on g1.cLetter only — Start need not be entered in G1
+        // Catcher-to-pitcher block in game 2
+        //   strict (BA 18.1): any catching in game 1
+        //   bq36 (BQ 36.1) and ll: 4+ innings caught
         if(g1&&g1.cLetter&&!noCatchRules){
-          var catchBlock=g1.cLetter+R+">=4";
+          var catchBlock=g1.cLetter+R+(mode==="strict" ? ">0" : ">=4");
           g2blockPart=g2blockPart?"OR("+g2blockPart+","+catchBlock+")":catchBlock;
         }
       }
@@ -633,22 +672,20 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
       // ── Flag conditions ───────────────────────────────────────────────
       var flagParts=[];
 
+      // BA 17.5 / BQ 35.9: the 3rd consecutive day may only be a Short
+      if(mode!=="ll"&&thirdDay) flagParts.push("AND("+thirdDay+","+stRef+">"+tiers[0].max+")");
+
       if(noPitchCatch&&cRef){
-        // Same-day: any catching on this day when pitching
+        // BA 18.1: pitched and caught on the same day
         var dayCatchRefs=[];
         gameInfo.forEach(function(other){
           if(other.g.dayIdx===dayIdx&&other.cLetter)
             dayCatchRefs.push(other.cLetter+R);
         });
         if(dayCatchRefs.length>0){
-          var anyCatch=dayCatchRefs.map(function(r){return r+'<>""';}).join(",");
-          anyCatch=dayCatchRefs.length>1?"OR("+anyCatch+")":anyCatch;
-          flagParts.push("AND("+stRef+">0,"+anyCatch+")");
+          var anyCatch=anyOf(dayCatchRefs.map(function(r){return r+'<>""';}));
+          flagParts.push("AND("+pitchedHere+","+anyCatch+")");
         }
-      } else if(cRef){
-        // Same game: C>=4 is tracked separately as ⛔ No pitching (proactive —
-        // fires as soon as C is entered, no Start needed)
-        // Removed from flagParts — handled by catcherIneligPart below
       }
 
       // BQ 36.2: more than a Short assignment (Start 31+) today, then catching
@@ -658,62 +695,45 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
           if(other.g.dayIdx===dayIdx&&other.g.gameNum<=gameNum&&other.startLetter)
             shortParts.push(other.startLetter+R+">=31");
         });
-        if(shortParts.length){
-          var overShort=shortParts.length>1?"OR("+shortParts.join(",")+")":shortParts[0];
-          flagParts.push("AND("+overShort+","+cRef+'<>"")');
-        }
+        if(shortParts.length)
+          flagParts.push("AND("+anyOf(shortParts)+","+cRef+'<>"")');
       }
 
-      if(!noPitchCatch&&!noCatchRules&&!bq36&&gameNum===2){
+      if(mode==="ll"&&gameNum===2){
         var g1f=null;
         gameInfo.forEach(function(prev){
           if(prev.g.dayIdx===dayIdx&&prev.g.gameNum===1) g1f=prev;
         });
         if(g1f&&g1f.startLetter){
-          var g1fst=g1f.startLetter+R;
           // G1 ≥21 pitches and this game has pitches
-          flagParts.push("AND("+stRef+">0,"+g1fst+">=21)");
-
+          flagParts.push("AND("+stRef+">0,"+g1f.startLetter+R+">=21)");
         }
       }
 
       // ── Assemble final STATUS formula ─────────────────────────────────
-      // Same-game catcher block: proactive ⛔ as soon as C>=4,
-      // no Start required — scorer should not pitch this player at all
-      // Only block pitching when Start is blank - if Start is already entered,
-      // pitching came first and catching after is permitted (under 41-pitch rule).
-      // Entry order proxy: Start present = pitched first.
-      var catcherIneligPart=(!noPitchCatch&&!noCatchRules&&cRef&&stRef) ? "AND("+stRef+"<=0,"+cRef+">=4)" : null;
-
-      // Combine all ⛔ No pitching sources: G2 same-day block + same-game catcher
-      var allIneligParts=[];
-      if(g2blockPart)       allIneligParts.push(g2blockPart);
-      if(catcherIneligPart) allIneligParts.push(catcherIneligPart);
+      // Same-game catcher block (ll, bq36): 4+ innings caught with no Start yet
+      // = do not pitch this player. Start entered first = pitched first.
+      var catcherIneligPart=(mode!=="strict"&&!noCatchRules&&cRef&&stRef)
+        ? "AND("+stRef+"<=0,"+cRef+">=4)" : null;
 
       // Priority (innermost → outermost = lowest → highest):
-      //   normalStatus → ⛔ No pitching → ⛔ Rest → ⚠️ Review
+      //   normal → same-day ⛔ → ⛔ Rest → ⚠️ Review
       var formula=normalStatus;
 
-      if(allIneligParts.length>0){
-        var ineligCond=allIneligParts.length===1
-          ? allIneligParts[0]
-          : "OR("+allIneligParts.join(",")+")";
-        formula='IF('+ineligCond+',"'+NO_PITCHING+'",'+formula+')';
-      }
+      if(catcherIneligPart)
+        formula='IF('+catcherIneligPart+',"'+NO_PITCHING+'",'+formula+')';
+      if(g2blockPart)
+        formula='IF('+g2blockPart+','+(g2Formula||'"'+NO_PITCHING+'"')+','+formula+')';
 
       if(blackoutParts.length>0){
-        var blackoutCond=blackoutParts.length===1
-          ? blackoutParts[0]
-          : "OR("+blackoutParts.join(",")+")";
-        formula='IF('+blackoutCond+',"⛔ Rest",'+formula+')';
+        var restLabel='"⛔ Rest"';
+        if(noCatchParts.length) restLabel='IF('+anyOf(noCatchParts)+',"⛔ Rest, no catching",'+restLabel+')';
+        if(maxCond) restLabel='IF('+maxCond+',"⛔ Rest, DH/PH/PR only",'+restLabel+')';
+        formula='IF('+anyOf(blackoutParts)+','+restLabel+','+formula+')';
       }
 
-      if(flagParts.length>0){
-        var flagCond=flagParts.length===1
-          ? flagParts[0]
-          : "OR("+flagParts.join(",")+")";
-        formula='IF('+flagCond+',"⚠️ Review",'+formula+')';
-      }
+      if(flagParts.length>0)
+        formula='IF('+anyOf(flagParts)+',"⚠️ Review",'+formula+')';
       statCell.setFormula("="+formula);
     });
   });
@@ -769,6 +789,12 @@ function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow
         .setBackground("#222222").setFontColor("#aaaaaa").setBold(false)
         .setRanges([statRange]).build());
 
+      // Short only — 3rd consecutive day, light blue
+      rules.push(SpreadsheetApp.newConditionalFormatRule()
+        .whenTextStartsWith("Short")
+        .setBackground("#d6e9ff").setFontColor("#1a4a7a")
+        .setRanges([statRange]).build());
+
       // Nil — green
       rules.push(SpreadsheetApp.newConditionalFormatRule()
         .whenTextEqualTo("Nil")
@@ -816,7 +842,9 @@ function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow
       }
 
       // ── C column, by each player's pitcher/catcher rule (catchMode) ──
-      //   strict: black when ⛔ (pitched = can't catch today), amber when rest days
+      //   strict, bq36, adultbq: black when STATUS rules out catching
+      //           ("no catching", "No pitch or catch", "DH/PH/PR only")
+      //   strict: amber when pitched this game (rest days showing)
       //   bq36:   black once Start is 31+ in this or an earlier game today (BQ 36.2)
       //   ll:     yellow when 41+ pitches (this game or game 1 today)
       //   adult:  never blacked out - 18+ may pitch and catch on the same day
@@ -837,9 +865,13 @@ function applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow
             rules.push(SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula)
               .setBackground(bg).setFontColor(fg).setRanges(ranges).build());
           };
+          if(grp.mode!=="adult"&&grp.mode!=="ll"){
+            // STATUS says no catching: "no catching", "No pitch or catch", "DH/PH/PR only"
+            add('=OR(ISNUMBER(SEARCH("catch",'+statLetter+a+')),ISNUMBER(SEARCH("DH/",'+statLetter+a+')))',"#222222","#888888");
+          }
           if(grp.mode==="strict"){
-            add('=LEFT('+statLetter+a+',1)="⛔"',"#222222","#888888");
-            add('=AND('+statLetter+a+'<>"",'+statLetter+a+'<>"Nil",LEFT('+statLetter+a+',1)<>"⚠",LEFT('+statLetter+a+',1)<>"⛔")',"#ffe0b0","#7a4000");
+            // Pitched this game (rest-days label): catching today is not allowed (BA 18.1)
+            add('=ISNUMBER(SEARCH("Day",'+statLetter+a+'))',"#ffe0b0","#7a4000");
           } else if(grp.mode==="bq36"){
             var over=[];
             if(stLet) over.push(stLet+a+'>=31');
@@ -905,6 +937,10 @@ function getDivisionInstructions(division, qld, womensDiv) {
   var maxP=getMaxPlayers(division, qld);
 
   var pitchLimits,restTiers,twoGameRule,catchingRules,consecutiveRule,specialRules;
+  // Australian Championships Technical Norms (under-age players)
+  var BA_TWO_GAME="One pitching outing per day (Technical Norms 17.6). Any pitch counts as an assignment (17.7).\nPitched in Game 1: Game 2 shows ⛔ No pitch or catch (one outing per day, and 18.1 no pitching and catching on the same day).\nSubstantial or more (46+) in Game 1: Game 2 shows ⛔ DH/PH/PR only (17.2.2).\nThe day after a Maximum assignment: DH, pinch hitter or pinch runner only - STATUS shows ⛔ Rest, DH/PH/PR only and the C cell turns black (17.2.1). Other rest days stop pitching only; the player may still catch.";
+  var BA_CATCHING="No player may pitch and catch on the same calendar day (Technical Norms 18.1).\nCaught any innings in Game 1: Game 2 shows ⛔ No pitching.\nPitched this game: the C cell turns amber. Catching and pitching on the same day shows ⚠️ Review.";
+  var BA_CONSEC="Three consecutive days (Technical Norms 17.4, 17.5): a player may pitch on a 3rd consecutive day, but only a Short assignment (1-30 pitches). The tracker shows Short only on that day and ⚠️ Review if the Start goes past 30.\nAfter pitching on three consecutive days, the 4th day is rest from pitching AND catching: STATUS shows ⛔ Rest, no catching and the C cell turns black.";
 
   if(isLL){
     pitchLimits="League age 7-8: 50 pitches per day.\nLeague age 9-10: 75 pitches per day.\nLeague age 11-12: 85 pitches per day.\nLeague age 13-14: 95 pitches per day.";
@@ -937,23 +973,23 @@ function getDivisionInstructions(division, qld, womensDiv) {
   } else if(isAYC16||isAYWC){
     pitchLimits="All players (actual age under 16 at tournament start): 95 pitches per day maximum.";
     restTiers="Short (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-75 pitches) — 3 calendar days rest\nMaximum (76+ pitches) — 4 calendar days rest\n\nRest is calculated from the first pitch thrown to the final batter faced (Start value).";
-    twoGameRule="Players may only pitch one outing per day (Technical Norms 17.6).\nOnce pitches are recorded in any game, all other game cells for that day are blacked out.\nPlayers with a Substantial, Major or Maximum assignment in Game 1 may only participate in Game 2 as DH, pinch hitter or pinch runner.";
-    catchingRules="No player may pitch and catch on the same calendar day (Technical Norms 18.1).\nIf catching is recorded on a day a player has pitched, a ⚠️ Review flag appears.";
-    consecutiveRule="A player cannot pitch on three consecutive calendar days.\nThree Short assignments on successive days require one day's rest (Technical Norms 17.4).";
+    twoGameRule=BA_TWO_GAME;
+    catchingRules=BA_CATCHING;
+    consecutiveRule=BA_CONSEC;
     specialRules="No Defensive Outs (DO) requirement (Technical Norms 16.1).\nA player once removed from pitching may not pitch again in the same game.";
   } else if(isAYC18){
     pitchLimits="All players (actual age under 18 at tournament start): 105 pitches per day maximum.";
     restTiers="Short (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-80 pitches) — 3 calendar days rest\nMaximum (81+ pitches) — 4 calendar days rest\n\nRest is calculated from the first pitch thrown to the final batter faced (Start value).";
-    twoGameRule="Players may only pitch one outing per day (Technical Norms 17.6).\nOnce pitches are recorded in any game, all other game cells for that day are blacked out.";
-    catchingRules="No player may pitch and catch on the same calendar day (Technical Norms 18.1).";
-    consecutiveRule="A player cannot pitch on three consecutive calendar days.\nThree Short assignments on successive days require one day's rest (Technical Norms 17.4).";
+    twoGameRule=BA_TWO_GAME;
+    catchingRules=BA_CATCHING;
+    consecutiveRule=BA_CONSEC;
     specialRules="No Defensive Outs (DO) requirement (Technical Norms 16.1).";
   } else if(isAWC){
     pitchLimits="Players 16-17 at tournament start: 105 pitches per day maximum (U18 table, Technical Norms 17.2).\nPlayers 15 and under: 95 pitches per day maximum (17.1.4).\nPlayers aged 18 OR OLDER at tournament start: no pitch limit and no rest requirements apply.";
     restTiers="Players 16-17:\nShort (1-30 pitches) - 0 days rest\nModerate (31-45 pitches) - 1 calendar day rest\nSubstantial (46-60 pitches) - 2 calendar days rest\nMajor (61-80 pitches) - 3 calendar days rest\nMaximum (81+ pitches) - 4 calendar days rest\n\nPlayers 15 and under:\nShort (1-30 pitches) - 0 days rest\nModerate (31-45 pitches) - 1 calendar day rest\nSubstantial (46-60 pitches) - 2 calendar days rest\nMajor (61-75 pitches) - 3 calendar days rest\nMaximum (76+ pitches) - 4 calendar days rest\n\nPlayers 18+ - no limits apply.";
-    twoGameRule="Players under 18 may only pitch one outing per day.\nPlayers aged 18 or older are not subject to the one-outing-per-day restriction.";
-    catchingRules="Players under 18 may not pitch and catch on the same calendar day.\nEXCEPTION: Players aged 18 or over are exempt from the pitcher/catcher restriction.";
-    consecutiveRule="Players under 18 cannot pitch on three consecutive calendar days.\nThree Short assignments on successive days require one day's rest.\nPlayers aged 18 or older are not subject to consecutive day restrictions.";
+    twoGameRule="Players under 18:\n"+BA_TWO_GAME+"\nPlayers aged 18 or older are not subject to the one-outing-per-day restriction.";
+    catchingRules="Players under 18:\n"+BA_CATCHING+"\nEXCEPTION: Players aged 18 or over are exempt from the pitcher/catcher restriction.";
+    consecutiveRule="Players under 18:\n"+BA_CONSEC+"\nPlayers aged 18 or older are not subject to consecutive day restrictions.";
     specialRules="No Defensive Outs (DO) requirement (Technical Norms 16.1).\nPlayers 18+ at tournament start: pitch and status cells remain active regardless of pitch count.";
   }
 
@@ -962,9 +998,9 @@ function getDivisionInstructions(division, qld, womensDiv) {
   if(qld&&isAWC){
     pitchLimits="BQ Women's Technical Norms (Nov 2025) 35.1:\nPlayers 13-16: 95 pitches per day maximum.\nPlayers 17 and over (Open): 120 pitches per day maximum.\nPitch limits follow the player's age, whatever tournament they are in.";
     restTiers="Players 13-16:\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-75 pitches) — 3 calendar days rest\nMaximum (76+ pitches) — 4 calendar days rest\n\nPlayers 17 and over (Open):\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-80 pitches) — 3 calendar days rest\nMaximum (81-105 pitches) — 4 calendar days rest\n106+ pitches — 5 calendar days rest\n\nModerate, Substantial and Major also need 1 day's rest from catching. Maximum needs 1 day's rest from any defensive role (DH, pinch hitter or pinch runner only).\nRest carries over to the next BQ tournament (e.g. Women's into Youth Women's).";
-    twoGameRule="A player once removed as a pitcher may not pitch again in the same day (BQ 35.12).\nOnce pitches are recorded in Game 1, Game 2 pitch cells are blacked out.";
+    twoGameRule="A player once removed as a pitcher may not pitch again in the same day (BQ 35.12).\nOnce pitches are recorded in Game 1, Game 2 pitch cells are blacked out.\nUnder 18s with a Substantial or more (46+) in Game 1 may only be DH, pinch hitter or pinch runner in Game 2 (Technical Norms 17.2.2).\nThe day after a Maximum (any age): DH, pinch hitter or pinch runner only - STATUS shows ⛔ Rest, DH/PH/PR only and the C cell turns black (BQ 35.10).\nThe day after a Moderate, Substantial or Major (any age): no catching - STATUS shows ⛔ Rest, no catching and the C cell turns black (BQ 35.9).";
     catchingRules="Under 18 only (BQ 36): a player who catches 4 or more innings may not pitch that day, and a pitcher who goes past a Short assignment (31+ pitches) may not catch that day.\nUnder 18s: catching 4+ innings shows ⛔ No pitching for the rest of the day; once a game's Start reaches 31, the C cells for that day turn black and any catching shows ⚠️ Review.\nPlayers 18 and over (and players with no date of birth): no pitcher/catcher restriction - their C cells are never blacked out.";
-    consecutiveRule="Three Short assignments on consecutive days need 1 day's rest from pitching and catching (BQ 35.9).\nThe tracker blacks out a third consecutive day of pitching.";
+    consecutiveRule="Three consecutive days (BQ 35.9, all ages): a player may pitch on a 3rd consecutive day, but only a Short assignment (1-30 pitches). The tracker shows Short only on that day and ⚠️ Review if the Start goes past 30.\nAfter pitching on three consecutive days, the 4th day is rest from pitching AND catching: STATUS shows ⛔ Rest, no catching and the C cell turns black.";
     specialRules=(womensDiv===2
       ? "Division 2 (BQ Women's 12.1.2): players must be 14 before the tournament starts.\n6 innings or 1 hr 45 min, whichever comes first (23.2). A new inning does not start with under 5 minutes left.\nRun limit: max 6 runs per inning for the first 3 innings (24.1). A ground-rule double or over-the-fence home run that drives in more than 6 counts all its runs, then the side is out."
       : "Division 1 (BQ Women's 12.1.1): players must be 15 before the tournament starts.\n7 innings or 2 hours, whichever comes first (23.1). A new inning does not start with under 5 minutes left.")+
@@ -1071,7 +1107,8 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   ck(row,GBG,GFG,"Nil","No rest required — player may pitch again the next day if otherwise eligible.");row++;
   ck(row,ABG,AFG,"1 Day","One full calendar day of rest required.");row++;
   ck(row,"#ffb300","#5a3000","2 / 3 / 4 Days","Multiple calendar days rest required.");row++;
-  ck(row,BBG,BFG,"⛔ Rest / ⛔ No pitching","Player may not pitch in this game. Do not enter pitches here. Catching is shown separately by the C cell.");row++;
+  ck(row,BBG,BFG,"⛔ Rest / ⛔ No pitching","Player may not pitch in this game. Do not enter pitches here. Catching is shown separately by the C cell (black = no catching).");row++;
+  if(division==="AYC U16"||division==="AYC U18"||division==="AWC"||division==="AYWC"){ ck(row,"#d6e9ff","#1a4a7a","Short only","3rd consecutive day: a Short assignment (1-30 pitches) only.");row++; }
   ck(row,FBG,FFG,"⚠️ Review","Potential rule issue — human review required before this player pitches.");row++;
   if(hasDO){
     ck(row,GBG,GFG,"DO — YES","Completed 3 Defensive Outs.");row++;
@@ -1121,7 +1158,11 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
     "If the player is confirmed not allowed to pitch, remove their Start and P values for that game.");row++;
   blank(row);row++;
   subheading(row,"Flag  —  Meaning  —  Action required");row++;
-  write(row,"⚠️ Review (pitches)","Pitcher threw 21 or more pitches in Game 1 and pitches are entered for Game 2, OR catching and pitching restrictions may have been breached. Review before allowing the player to pitch.",true);row++;
+  if(division==="AYC U16"||division==="AYC U18"||division==="AWC"||division==="AYWC"){
+    write(row,"⚠️ Review (pitches)","More than a Short (Start over 30) on a 3rd consecutive day, OR pitching and catching restrictions may have been breached. Review before allowing the player to pitch.",true);row++;
+  } else {
+    write(row,"⚠️ Review (pitches)","Pitcher threw 21 or more pitches in Game 1 and pitches are entered for Game 2, OR catching and pitching restrictions may have been breached. Review before allowing the player to pitch.",true);row++;
+  }
   if(division==="JL"){
     write(row,"⛔ No pitching","Game 2 blacked out. Either League Age 12 restriction applies, or Start value in Game 1 exceeded 30.",true);row++;
   }
@@ -1130,7 +1171,11 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   }
   write(row,"⛔ Rest","Player is within a mandatory rest period based on their Start value from a previous day.",true);row++;
   if(division==="AYC U16"||division==="AYC U18"||division==="AWC"||division==="AYWC"){
-    write(row,"⛔ No pitching","Player may not pitch in this game (e.g. already pitched today - one outing per day, or caught 4 or more innings). It does not stop them catching or fielding.",true);row++;
+    write(row,"⛔ No pitching","Player may not pitch in this game (e.g. already pitched today - one outing per day, or caught today). It does not stop them catching or fielding.",true);row++;
+    write(row,"⛔ No pitch or catch","Pitched earlier today: may not pitch again or catch (one outing per day, no pitching and catching on the same day).",true);row++;
+    write(row,"⛔ DH/PH/PR only","Substantial or more earlier today, or a Maximum yesterday: DH, pinch hitter or pinch runner only. The C cell turns black.",true);row++;
+    write(row,"⛔ Rest, no catching","Rest from pitching AND catching today (4th day after three consecutive days, or for QLD Women's, the day after a Moderate or more). The C cell turns black.",true);row++;
+    write(row,"Short only","Pitched on each of the last two days: a 3rd consecutive day is allowed, but only a Short assignment (1-30 pitches). ⚠️ Review if the Start goes past 30.",true);row++;
   }
   blank(row);row++;
 

@@ -41,12 +41,19 @@ pitching tables and the BQ ladder are the same for both. The run limit is in the
 | | | 106+ | 5 days |
 
 - Before BQ, the tracker treated AWC players 18+ as having no limits. Under BQ they use the Open table.
-- One pitching outing per day (35.12). Three Short assignments on consecutive days need a day's rest (35.9).
+- One pitching outing per day (35.12). Any pitch is an assignment (BA 17.7): the tracker treats Start or P above 0 as pitched.
+- Three consecutive days (35.9, all ages): the 3rd consecutive day may only be a Short. STATUS shows "Short only" on that day and ⚠️ Review if Start goes past 30.
+  The 4th day is rest from pitching AND catching: "⛔ Rest, no catching", C cell black.
+- Day after a Moderate, Substantial or Major (35.9, all ages): no catching. "⛔ Rest, no catching", C cell black.
+- Day after a Maximum (35.10, all ages): DH/PH/PR only. "⛔ Rest, DH/PH/PR only", C cell black.
 - Pitcher/catcher (36, under 18 only): 4+ innings caught means no pitching that day; more than a Short assignment means no catching that day.
   The tracker shows ⛔ No pitching after 4+ innings caught, blacks out that day's C cells once a game's Start reaches 31, and flags catching after that as ⚠️ Review.
-- Players 18+ (and players with no DOB, treated as 18+): no pitcher/catcher rule, matching BA Technical Norms V4.1 18.1 ("Exception - any player 18 or over at AWC"). Their C cells are never blacked out.
+  Under 18s with a Substantial or more (46+) in game 1 are DH/PH/PR only in game 2 (BA 17.2.2).
+- Players 18+ (and players with no DOB, treated as 18+): no same-day pitcher/catcher rule, matching BA Technical Norms V4.1 18.1 ("Exception - any player 18 or over at AWC").
+  The BQ 35.9 / 35.10 next-day rest from catching still applies to them.
 - ⛔ No pitching (formerly "⛔ Ineligible") only stops pitching in that game; catching is shown by the C cell.
-- Not automated (instructions only): 1 day's rest from catching after Moderate or more, and 1 day's rest from any defensive role after Maximum. Rest also carries into the next BQ tournament.
+- Not automated (instructions only): rest carrying into the next BQ tournament.
+- Every rule above has a regression test in `apps-script/StatusRules.test.js` (run by `npm test`).
 
 ## Ladder - rule set "BQ" (Women's 31-32, Youth 29.2)
 

@@ -1,0 +1,286 @@
+// Pitching / catching rule tests. Run: npm test
+//
+// Builds a team tab with the real Code.gs (mocked SpreadsheetApp), then
+// evaluates the generated STATUS formulas and catching (C) colour rules with
+// test/formulaEval.js for realistic pitching histories. Each test names the
+// rule it checks:
+//   BA  = Australian Championships Technical Norms V4.1 (Sept 2025)
+//   BQ  = BQ Tournament Technical Norms Women's (Nov 2025, v12)
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { compile, shiftRows } = require("./test/formulaEval.js");
+
+const FIRST_ROW = 4, ROSTER_COLS = 3;
+const START_DATE = "2026-12-11";
+
+function loadCode() {
+  const ctx = { console };
+  vm.createContext(ctx);
+  for (const f of ["Code.gs", "Ladder.gs"]) vm.runInContext(fs.readFileSync(path.join(__dirname, f), "utf8"), ctx);
+  return ctx;
+}
+const code = loadCode();
+
+function colLetter(n) { let s = ""; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; }
+
+// One player on a team tab. gamesPerDay: e.g. [1,2,1,1]. dob "" = no date of birth.
+function team({ division, qld = false, womensDiv = null, dob = "", gamesPerDay = [1, 1, 1, 1, 1] }) {
+  const formulas = {}, rules = [];
+  const note = dob ? "DOB:" + dob : "";
+  const range = (r, c, n = 1, w = 1) => {
+    const o = {
+      r, c, n, w,
+      setFormula(f) { formulas[colLetter(c) + r] = f; return o; },
+      setValue(v) { formulas[colLetter(c) + r] = v === "" ? null : "=" + JSON.stringify(v); return o; },
+      getNote: () => (r === FIRST_ROW ? note : ""),
+      getNotes: () => Array.from({ length: n }, (_, i) => [r + i === FIRST_ROW ? note : ""]),
+      setHorizontalAlignment: () => o, setVerticalAlignment: () => o,
+    };
+    return o;
+  };
+  const builder = () => {
+    const b = { when: null, bg: null, ranges: [] };
+    const p = new Proxy(b, { get(t, k) {
+      if (k === "build") return () => b;
+      if (k === "whenFormulaSatisfied") return (f) => { b.when = { f }; return p; };
+      if (k === "whenTextStartsWith") return (x) => { b.when = { starts: x }; return p; };
+      if (k === "whenTextEqualTo") return (x) => { b.when = { eq: x }; return p; };
+      if (k === "whenTextContains") return (x) => { b.when = { has: x }; return p; };
+      if (k === "setBackground") return (x) => { b.bg = x; return p; };
+      if (k === "setRanges") return (x) => { b.ranges = x; return p; };
+      return () => p;
+    } });
+    return p;
+  };
+  const sh = { getRange: range, setConditionalFormatRules: (x) => rules.push(...x),
+    setColumnWidth() {}, setRowHeight() {}, setFrozenRows() {}, setFrozenColumns() {} };
+  code.SpreadsheetApp = { flush() {}, newConditionalFormatRule: builder };
+
+  const days = gamesPerDay.map((g, i) => ({ label: "D" + (i + 1), games: g }));
+  const games = code.buildGameList(days);
+  const cols = code.getGameColumns(division);
+  const wd = code.getWomensDiv(division, qld, womensDiv);
+  code.applyStatusFormulas(sh, [{ dob }], games, cols, division, START_DATE, code.getDivisionTiers(division),
+    ROSTER_COLS, cols.length, FIRST_ROW, 1, qld, wd);
+  code.applyConditionalFormatting(sh, games, cols, ROSTER_COLS, cols.length, FIRST_ROW, 1, division,
+    code.rosterCatchModes(sh, FIRST_ROW, 1, division, START_DATE, qld, wd));
+
+  const idx = (k) => cols.findIndex((c) => c.key === k);
+  const cell = (day, game, key) => {
+    const gi = games.findIndex((g) => g.dayIdx === day - 1 && g.gameNum === game);
+    assert.ok(gi >= 0, "no game " + day + "/" + game);
+    return colLetter(ROSTER_COLS + gi * cols.length + idx(key) + 1) + FIRST_ROW;
+  };
+  const values = {};
+  const compiled = {};
+  const valueOf = (ref) => {
+    if (ref in values) return values[ref];
+    const f = formulas[ref];
+    if (f === undefined || f === null) return null;
+    compiled[ref] = compiled[ref] || compile(f);
+    return compiled[ref](valueOf);
+  };
+  const api = {
+    // pitch(day, game, start, p) and catch_(day, game, innings)
+    pitch(day, game, start, p = start) { values[cell(day, game, "Start")] = start; if (idx("P") >= 0) values[cell(day, game, "P")] = p; return api; },
+    catch_(day, game, inn) { values[cell(day, game, "C")] = inn; return api; },
+    status(day, game = 1) { const v = valueOf(cell(day, game, "STATUS")); return v === null ? "" : v; },
+    // Background of the C cell: first conditional-format rule that matches
+    cColour(day, game = 1) {
+      const ref = cell(day, game, "C");
+      const col = Number(ref.match(/^[A-Z]+/)[0].split("").reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0));
+      for (const r of rules) {
+        const hit = r.ranges.find((g) => g.c === col && FIRST_ROW >= g.r && FIRST_ROW < g.r + g.n);
+        if (!hit || !r.when || !r.when.f) continue;
+        const anchor = r.ranges[0].r;
+        if (compile(shiftRows(r.when.f, FIRST_ROW - anchor))(valueOf)) return r.bg;
+      }
+      return null;
+    },
+    cBlocked(day, game = 1) { return api.cColour(day, game) === "#222222"; },
+  };
+  return api;
+}
+
+const AYC18 = { division: "AYC U18", dob: "2009-06-01" };          // 17
+const AYC16 = { division: "AYC U16", dob: "2011-06-01" };          // 15
+const AYWC  = { division: "AYWC", dob: "2011-06-01" };
+const QLD_ADULT  = { division: "AWC", qld: true, womensDiv: 1 };   // no DOB = over 18
+const QLD_JUNIOR = { division: "AWC", qld: true, womensDiv: 2, dob: "2011-06-01" }; // 15
+
+// ── Three consecutive days (BA 17.4, 17.5 · BQ 35.9 Short) ───────────────────
+for (const [name, cfg] of [["AYC U18", AYC18], ["AYC U16", AYC16], ["AYWC", AYWC], ["QLD Women's adult", QLD_ADULT], ["QLD Women's junior", QLD_JUNIOR]]) {
+  test(`${name}: a 3rd consecutive day of pitching is allowed, Short only`, () => {
+    const t = team(cfg).pitch(1, 1, 20).pitch(2, 1, 25);
+    assert.equal(t.status(3), "Short only");
+    t.pitch(3, 1, 28);
+    assert.equal(t.status(3), "Nil");
+  });
+  test(`${name}: more than a Short on the 3rd consecutive day is flagged`, () => {
+    const t = team(cfg).pitch(1, 1, 20).pitch(2, 1, 25).pitch(3, 1, 31);
+    assert.equal(t.status(3), "⚠️ Review");
+  });
+  test(`${name}: after three consecutive days, day 4 is rest from pitching AND catching`, () => {
+    const t = team(cfg).pitch(1, 1, 20).pitch(2, 1, 25).pitch(3, 1, 10);
+    assert.equal(t.status(4), "⛔ Rest, no catching");
+    assert.ok(t.cBlocked(4), "C cell on day 4 must be blacked out");
+    assert.equal(t.status(5), "", "day 5 is clear");
+    assert.ok(!t.cBlocked(5));
+  });
+  test(`${name}: two Shorts then a day off does not start a run`, () => {
+    const t = team(cfg).pitch(1, 1, 20).pitch(2, 1, 25);
+    assert.equal(t.status(4), "");
+  });
+  test(`${name}: an assignment counts even with only P entered (1 batter)`, () => {
+    const t = team(cfg).pitch(1, 1, null, 4).pitch(2, 1, 20);
+    assert.equal(t.status(3), "Short only");
+  });
+}
+
+// ── Rest after a pitching assignment ─────────────────────────────────────────
+test("AYC U18: Moderate = 1 day rest from pitching, catching allowed next day (BA 17.2, 18.1)", () => {
+  const t = team(AYC18).pitch(1, 1, 40);
+  assert.equal(t.status(2), "⛔ Rest");
+  assert.ok(!t.cBlocked(2), "BA has no catching rest after a Moderate");
+  assert.equal(t.status(3), "");
+});
+test("AYC U18: Major (61-80) = 3 days rest", () => {
+  const t = team(AYC18).pitch(1, 1, 75);
+  assert.equal(t.status(1), "3 Days");
+  for (const d of [2, 3, 4]) assert.match(t.status(d), /^⛔ Rest/);
+  assert.equal(t.status(5), "");
+});
+test("AYC U18: Maximum (81+) = 4 days rest, next day DH/PH/PR only (BA 17.2.1)", () => {
+  const t = team({ ...AYC18, gamesPerDay: [1, 1, 1, 1, 1, 1] }).pitch(1, 1, 85);
+  assert.equal(t.status(2), "⛔ Rest, DH/PH/PR only");
+  assert.ok(t.cBlocked(2));
+  assert.equal(t.status(3), "⛔ Rest");
+  assert.ok(!t.cBlocked(3));
+  assert.equal(t.status(5), "⛔ Rest");
+  assert.equal(t.status(6), "");
+});
+test("AYC U16: Maximum is 76+ (U16 table)", () => {
+  assert.equal(team(AYC16).pitch(1, 1, 76).status(2), "⛔ Rest, DH/PH/PR only");
+  assert.equal(team(AYC16).pitch(1, 1, 75).status(2), "⛔ Rest");
+});
+test("QLD Women's adult: Moderate = 1 day rest from pitching and catching (BQ 35.9)", () => {
+  const t = team(QLD_ADULT).pitch(1, 1, 35);
+  assert.equal(t.status(1), "1 Day");
+  assert.equal(t.status(2), "⛔ Rest, no catching");
+  assert.ok(t.cBlocked(2));
+  assert.equal(t.status(3), "");
+});
+test("QLD Women's adult: Major = 3 days pitching, 1 day catching (BQ 35.9)", () => {
+  const t = team(QLD_ADULT).pitch(1, 1, 70);
+  assert.equal(t.status(2), "⛔ Rest, no catching");
+  assert.ok(t.cBlocked(2));
+  assert.equal(t.status(3), "⛔ Rest");
+  assert.ok(!t.cBlocked(3));
+  assert.equal(t.status(4), "⛔ Rest");
+  assert.equal(t.status(5), "");
+});
+test("QLD Women's adult: Maximum = DH/PH/PR only next day; 106+ = 5 days (BQ 35.9, 35.10)", () => {
+  const t = team({ ...QLD_ADULT, gamesPerDay: [1, 1, 1, 1, 1, 1, 1] }).pitch(1, 1, 106);
+  assert.equal(t.status(1), "5 Days");
+  assert.equal(t.status(2), "⛔ Rest, DH/PH/PR only");
+  assert.equal(t.status(6), "⛔ Rest");
+  assert.equal(t.status(7), "");
+});
+test("QLD Women's adult: Short = no rest", () => {
+  const t = team(QLD_ADULT).pitch(1, 1, 30);
+  assert.equal(t.status(1), "Nil");
+  assert.equal(t.status(2), "");
+  assert.ok(!t.cBlocked(2));
+});
+
+// ── Same day: one outing, pitcher/catcher ────────────────────────────────────
+test("AYC U18: pitched in game 1 = no pitching or catching in game 2 (BA 17.6, 18.1)", () => {
+  const t = team({ ...AYC18, gamesPerDay: [2, 1] }).pitch(1, 1, 20);
+  assert.equal(t.status(1, 2), "⛔ No pitch or catch");
+  assert.ok(t.cBlocked(1, 2));
+});
+test("AYC U18: Substantial in game 1 = DH/PH/PR only in game 2 (BA 17.2.2)", () => {
+  const t = team({ ...AYC18, gamesPerDay: [2, 1] }).pitch(1, 1, 50);
+  assert.equal(t.status(1, 2), "⛔ DH/PH/PR only");
+  assert.ok(t.cBlocked(1, 2));
+});
+test("AYC U18: caught in game 1 = no pitching in game 2 (BA 18.1)", () => {
+  const t = team({ ...AYC18, gamesPerDay: [2, 1] }).catch_(1, 1, 2);
+  assert.equal(t.status(1, 2), "⛔ No pitching");
+  assert.ok(!t.cBlocked(1, 2));
+});
+test("AYC U18: pitching and catching in the same game is flagged (BA 18.1)", () => {
+  const t = team(AYC18).pitch(1, 1, 20).catch_(1, 1, 1);
+  assert.equal(t.status(1), "⚠️ Review");
+});
+test("QLD Women's adult: pitched in game 1 = no pitching in game 2, may catch (BQ 35.12, 36)", () => {
+  const t = team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).pitch(1, 1, 25);
+  assert.equal(t.status(1, 2), "⛔ No pitching");
+  assert.ok(!t.cBlocked(1, 2));
+});
+test("QLD Women's adult: catching 5 innings does not stop pitching (BQ 36 is under 18 only)", () => {
+  const t = team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).catch_(1, 1, 5);
+  assert.equal(t.status(1, 2), "");
+});
+test("QLD Women's junior: 4+ innings caught = no pitching that day (BQ 36.1)", () => {
+  const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).catch_(1, 1, 4);
+  assert.equal(t.status(1, 2), "⛔ No pitching");
+});
+test("QLD Women's junior: 3 innings caught then a Short is fine (BQ 36)", () => {
+  const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).catch_(1, 1, 3).pitch(1, 2, 20);
+  assert.equal(t.status(1, 2), "Nil");
+});
+test("QLD Women's junior: more than a Short = no catching rest of day (BQ 36.2)", () => {
+  const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).pitch(1, 1, 35);
+  assert.ok(t.cBlocked(1, 2));
+  assert.ok(!team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).pitch(1, 1, 20).cBlocked(1, 2));
+});
+test("QLD Women's junior: 13-16 table, Major 61-75", () => {
+  assert.equal(team(QLD_JUNIOR).pitch(1, 1, 76).status(1), "4 Days");
+});
+
+// ── Unchanged rules ──────────────────────────────────────────────────────────
+test("Non-QLD Women's 18+: no limits (BA 17 under-age only)", () => {
+  const t = team({ division: "AWC" }).pitch(1, 1, 120).pitch(2, 1, 120).pitch(3, 1, 120);
+  assert.equal(t.status(2), "");
+  assert.equal(t.status(4), "");
+});
+test("Non-QLD Women's 16-17: U18 table (BA 17.2)", () => {
+  assert.equal(team({ division: "AWC", dob: "2009-06-01" }).pitch(1, 1, 80).status(1), "3 Days");
+});
+test("Little League: never three consecutive days (LL rule unchanged)", () => {
+  const t = team({ division: "LL", dob: "2014-06-01" }).pitch(1, 1, 15).pitch(2, 1, 15);
+  assert.equal(t.status(3), "⛔ Rest");
+});
+
+// ── Edge cases ───────────────────────────────────────────────────────────────
+test("AYC U18: pitching in game 2 of a doubleheader counts toward three consecutive days", () => {
+  const t = team({ ...AYC18, gamesPerDay: [2, 2, 1, 1] }).pitch(1, 2, 15).pitch(2, 1, 15);
+  assert.equal(t.status(3), "Short only");
+  t.pitch(3, 1, 10);
+  assert.equal(t.status(4), "⛔ Rest, no catching");
+});
+test("AYC U18: a rest day from day 2 outranks Short only on day 3", () => {
+  const t = team(AYC18).pitch(1, 1, 10).pitch(2, 1, 40);
+  assert.equal(t.status(3), "⛔ Rest");
+});
+test("QLD Women's junior: Substantial in game 1 = DH/PH/PR only in game 2 (BA 17.2.2)", () => {
+  const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).pitch(1, 1, 50);
+  assert.equal(t.status(1, 2), "⛔ DH/PH/PR only");
+  assert.ok(t.cBlocked(1, 2));
+});
+test("Little League: P-only pitching in game 1 blocks game 2", () => {
+  const t = team({ division: "LL", dob: "2014-06-01", gamesPerDay: [2, 1] }).pitch(1, 1, null, 3);
+  assert.equal(t.status(1, 2), "⛔ No pitching");
+});
+test("Instructions build for every division", () => {
+  for (const d of ["LL", "IL", "JL", "SL", "AYC U16", "AYC U18", "AWC", "AYWC"])
+    for (const qld of [false, true]) {
+      const info = code.getDivisionInstructions(d, qld, qld && d === "AWC" ? 2 : null);
+      assert.ok(info.consecutiveRule && info.twoGameRule && info.catchingRules, d);
+      if (d.startsWith("A")) assert.doesNotMatch(info.consecutiveRule, /cannot pitch on three consecutive/, d);
+    }
+});
