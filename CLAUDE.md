@@ -17,7 +17,9 @@ Google Sheet.
 - `apps-script/Ladder.gs`: Results tab, Ladder tab, both ladder rule sets,
   finals seeding, edit trigger. Ranking core is pure JS, tested by `npm test`.
 - `apps-script/ExistingSheets.gs`: tools for already-created sheets (list teams,
-  add players with full formulas, add a ladder to an old tracker).
+  add players with full formulas, add a ladder to an old tracker, rename a team).
+  Team names are matched by name in the config, Results rows and Ladder, so a
+  rename must go through `renameTeam` (tested in `TeamRename.test.js`).
 - `src/pages/existing.jsx`: "Existing Tracker" screen; `src/pages/shared.js`:
   shared styles and helpers.
 

@@ -30,9 +30,13 @@ export default function ExistingTracker() {
   const [dobValue,  setDobValue]  = useState("");
   const [dobMsg,    setDobMsg]    = useState(null);
 
+  const [renTeam,   setRenTeam]   = useState("");
+  const [renName,   setRenName]   = useState("");
+  const [renMsg,    setRenMsg]    = useState(null);
+
   const load = async (keepMessages=false) => {
     setBusy("load"); setLoadErr("");
-    if (!keepMessages) { setPlayerMsg(null); setLadderMsg(null); setDobMsg(null); }
+    if (!keepMessages) { setPlayerMsg(null); setLadderMsg(null); setDobMsg(null); setRenMsg(null); }
     try {
       const data = await callApi({ action:"listTeams", sheetUrl });
       setInfo(data);
@@ -42,6 +46,7 @@ export default function ExistingTracker() {
       setNewFinals(data.finalsTeams || 0);
       setNewRules(data.ladderSystem || "");
       setDobTeam(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
+      setRenTeam(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
     } catch(err) {
       setInfo(null); setLoadErr(err.message);
     } finally { setBusy(""); }
@@ -105,6 +110,22 @@ export default function ExistingTracker() {
       await load(true);
     } catch(err) {
       setDobMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
+  const renameTeam = async () => {
+    const newName = renName.trim().replace(/\s+/g," ");
+    if (!newName) { setRenMsg({ok:false,text:"Enter the new team name."}); return; }
+    setBusy("rename"); setRenMsg(null);
+    try {
+      const data = await callApi({ action:"renameTeam", sheetUrl, oldName:renTeam, newName });
+      setRenMsg({ok:true,text:`✅ ${data.oldName} is now ${data.newName}. The team tab, ${data.resultsRenamed} Results entr${data.resultsRenamed===1?"y":"ies"}, the Results dropdowns and the Ladder were updated.`});
+      setRenTeam(data.newName); setRenName("");
+      setTeamName(t => t===data.oldName ? data.newName : t);
+      setDobTeam(t => t===data.oldName ? data.newName : t);
+      await load(true);
+    } catch(err) {
+      setRenMsg({ok:false,text:err.message});
     } finally { setBusy(""); }
   };
 
@@ -277,6 +298,34 @@ export default function ExistingTracker() {
               </button>
               <div style={sub}>If you typed ✅ Verified over a STATUS cell for this player, saving puts the formula back - re-check that game afterwards.</div>
               {dobMsg && <div style={dobMsg.ok?okBox:errBox}>{dobMsg.text}</div>}
+            </div>
+          </div>
+
+          {/* ── Rename team ────────────────────────────────────────────── */}
+          <div style={sec}>
+            <div style={secT}>✏️ Rename Team</div>
+            <div style={{fontSize:"0.82rem",color:"#8fa8c8",marginBottom:14}}>
+              Renames the team everywhere at once: its tab, the Results entries and dropdowns, and the Ladder. Renaming the tab by hand disconnects it from the Results and Ladder - if you already did, pick the old name here and enter the new tab name.
+            </div>
+            <div style={card}>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                <div>
+                  <label style={lbl}>Team</label>
+                  <select style={sel} value={renTeam} onChange={e=>{setRenTeam(e.target.value); setRenMsg(null);}}>
+                    {info.teams.map(t=><option key={t.name} value={t.name}>{t.name}{t.players===null ? "  (tab missing)" : ""}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={lbl}>New Name</label>
+                  <input style={inp} value={renName} maxLength={90} placeholder="New team name"
+                    onChange={e=>{setRenName(e.target.value); setRenMsg(null);}}/>
+                </div>
+              </div>
+              <button style={{...btn(),marginTop:14}}
+                disabled={busy==="rename"||!renTeam||!renName.trim()||renName.trim()===renTeam} onClick={renameTeam}>
+                {busy==="rename" ? "Renaming…" : "✏️ Rename Team"}
+              </button>
+              {renMsg && <div style={renMsg.ok?okBox:errBox}>{renMsg.text}</div>}
             </div>
           </div>
 
