@@ -221,6 +221,16 @@ test("QLD Women's adult: pitched in game 1 = no pitching in game 2, may catch (B
   assert.equal(t.status(1, 2), "⛔ No pitching");
   assert.ok(!t.cBlocked(1, 2));
 });
+test("QLD Women's adult: Maximum in game 1 = DH/PH/PR only in game 2 and the next day (BQ 35.10)", () => {
+  const t = team({ ...QLD_ADULT, gamesPerDay: [2, 2] }).pitch(1, 1, 98, 104);
+  assert.equal(t.status(1, 1), "4 Days");
+  assert.equal(t.status(1, 2), "⛔ DH/PH/PR only");
+  assert.ok(t.cBlocked(1, 2));
+  assert.equal(t.status(2, 1), "⛔ Rest, DH/PH/PR only");
+  assert.equal(t.status(2, 2), "⛔ Rest, DH/PH/PR only");
+  assert.ok(t.cBlocked(2, 2));
+  assert.equal(team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).pitch(1, 1, 80).status(1, 2), "⛔ No pitching", "Major: may still field");
+});
 test("QLD Women's adult: catching 5 innings does not stop pitching (BQ 36 is under 18 only)", () => {
   const t = team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).catch_(1, 1, 5);
   assert.equal(t.status(1, 2), "");
