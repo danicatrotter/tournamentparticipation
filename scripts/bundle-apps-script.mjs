@@ -25,8 +25,8 @@ export function buildBundle() {
   return [
     "// Tournament Tracker - all Apps Script code in one file (build " + id + ")",
     "// GENERATED from apps-script/" + FILES.join(", ") + " by `npm run bundle`. Do not edit here.",
-    "// To update: select all of this, paste over Code.gs in the Apps Script editor",
-    "// (the only script file), Save, then Deploy > Manage deployments > edit > New version > Deploy.",
+    "// The Apps Script project runs this automatically through apps-script/loader/Code.gs.",
+    "// It also works pasted as-is: over Code.gs, as the only script file, then Deploy > New version.",
     "",
     body,
   ].join("\n");

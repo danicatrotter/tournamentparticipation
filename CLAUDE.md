@@ -13,11 +13,16 @@ Google Sheet.
   sheet stores `cfg.siteUrl` and the link redraws itself when the tracker is loaded.
 - `apps-script/Code.gs`: sheet builder (pitch counts, rest days, eligibility
   STATUS formulas, instructions tab). The repo copy is the source of truth.
+- `apps-script/loader/Code.gs`: the only file in the Apps Script project. Downloads
+  `apps-script/combined/Code.gs` from GitHub main (checked every 5 minutes, stored in
+  Script Properties, bad code never switched to) and runs it, so merges go live
+  without pasting. Tested by `Loader.test.js`. Every function Google calls by name
+  (doPost, doGet, trigger handlers) needs an entry point in the loader.
+  POST `{"action":"updateNow"}` to go live at once. See `docs/updating-apps-script.md`.
 - `apps-script/combined/Code.gs`: GENERATED one-file copy of all the Apps Script code
-  (`npm run bundle`, `scripts/bundle-apps-script.mjs`). The user pastes it over Code.gs
-  and deploys a New version. Always run `npm run bundle` after changing any .gs file;
-  `Bundle.test.mjs` fails if it is stale. `appsscript.json` is pasted only when it
-  changes. See `docs/updating-apps-script.md`.
+  (`npm run bundle`, `scripts/bundle-apps-script.mjs`). Always run `npm run bundle`
+  after changing any .gs file; `Bundle.test.mjs` fails if it is stale.
+  `appsscript.json` is pasted by hand only when it changes.
 - `apps-script/Ladder.gs`: Results tab, Ladder tab, both ladder rule sets,
   finals seeding, edit trigger. Ranking core is pure JS, tested by `npm test`.
 - `apps-script/ExistingSheets.gs`: tools for already-created sheets (list teams,

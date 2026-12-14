@@ -1,26 +1,35 @@
 # Updating the Apps Script code
 
-All the Apps Script code is published as one file: `apps-script/combined/Code.gs`.
-It is built from `apps-script/Code.gs`, `Ladder.gs` and `ExistingSheets.gs` by
-`npm run bundle`, and `npm test` fails if it is out of date.
+The Apps Script project holds one small file, the loader
+(`apps-script/loader/Code.gs`). It downloads the tracker code from GitHub main
+(`apps-script/combined/Code.gs`) and runs it, so merged changes go live by
+themselves within about 5 minutes. No pasting, no new versions.
 
-Copy it from: https://raw.githubusercontent.com/danicatrotter/tournamentparticipation/main/apps-script/combined/Code.gs
+- `apps-script/combined/Code.gs` is built from `apps-script/Code.gs`, `Ladder.gs`
+  and `ExistingSheets.gs` by `npm run bundle`; `npm test` fails if it is stale.
+- The loader keeps a copy in Script Properties (keys `loaderCode_*`), so the
+  tracker keeps working if GitHub is down, and it never switches to new code
+  that fails to load.
+- Check what is running: open the web app address (`.../exec`) in a browser.
+  It shows the `build` id, which matches the first line of the combined file.
+- Go live now instead of within 5 minutes: run **updateNow** in the editor, or
+  POST `{"action":"updateNow"}` to the web app.
+- Anyone who can push to main changes the live code, which runs as the owner.
 
-## Each update (about a minute)
+## One-time setup
 
-1. Open the link above, select all (Ctrl+A / Cmd+A) and copy.
+1. Copy https://raw.githubusercontent.com/danicatrotter/tournamentparticipation/main/apps-script/loader/Code.gs
 2. In the Apps Script editor, open **Code.gs**, select all, paste, **Save**.
-3. **Deploy → Manage deployments →** pencil on the live deployment **→ Version: New version → Deploy**.
+3. Delete every other script file (Ladder.gs, ExistingSheets.gs, Updater.gs):
+   ⋮ next to each → **Delete**.
+4. Choose **updateNow** in the function list → **Run**. The log shows the build.
+5. **Deploy → Manage deployments →** pencil **→ Version: New version → Deploy.**
    The web app address stays the same.
 
-The first line of the file shows a build id (for example `build da26a191`), so
-you can tell which version is pasted.
+The loader itself only needs pasting again if `apps-script/loader/Code.gs`
+changes (rare). `appsscript.json` only needs pasting when it changes.
 
-## First time only
+## Fallback
 
-- Delete the other script files (Ladder.gs, ExistingSheets.gs, Updater.gs):
-  click the ⋮ next to each file **→ Delete**. Keeping them would define every
-  function twice.
-- `appsscript.json` only needs pasting when it changes on GitHub
-  (Project Settings → Show "appsscript.json" in editor).
-- The old self-updater's hourly trigger removes itself the next time it runs.
+`apps-script/combined/Code.gs` also works pasted on its own over Code.gs (then
+New version), if the loader ever cannot be used.
