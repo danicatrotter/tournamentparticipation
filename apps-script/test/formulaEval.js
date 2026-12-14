@@ -1,6 +1,6 @@
 // Test-only: a small Google Sheets formula evaluator, enough for the STATUS
 // formulas and conditional-format rules that Code.gs generates (IF, AND, OR,
-// ISBLANK, ISNUMBER, SEARCH, LEFT, INT, ROUND, arithmetic, comparisons, &).
+// ISBLANK, ISNUMBER, SEARCH, REGEXMATCH, LEFT, INT, ROUND, arithmetic, comparisons, &).
 // Not part of the Apps Script project.
 
 function tokenize(src) {
@@ -65,6 +65,7 @@ const FN = {
   INT: (a) => Math.floor(num(a[0]())),
   ROUND: (a) => { const p = Math.pow(10, a.length > 1 ? num(a[1]()) : 0); return Math.round(num(a[0]()) * p) / p; },
   UPPER: (a) => str(a[0]()).toUpperCase(),
+  REGEXMATCH: (a) => new RegExp(str(a[1]())).test(str(a[0]())),
 };
 
 // Parse once, evaluate with cell(ref) -> value. Returns a function.

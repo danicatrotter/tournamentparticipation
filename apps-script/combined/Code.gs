@@ -1,4 +1,4 @@
-// Tournament Tracker - all Apps Script code in one file (build b7948f0d)
+// Tournament Tracker - all Apps Script code in one file (build f06b65f9)
 // GENERATED from apps-script/Code.gs, Ladder.gs, ExistingSheets.gs by `npm run bundle`. Do not edit here.
 // The Apps Script project runs this automatically through apps-script/loader/Code.gs.
 // It also works pasted as-is: over Code.gs, as the only script file, then Deploy > New version.
@@ -825,6 +825,16 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
         if(noCatchParts.length) restLabel='IF('+anyOf(noCatchParts)+',"⛔ Rest, no catching",'+restLabel+')';
         if(maxCond) restLabel='IF('+maxCond+',"⛔ Rest, DH/PH/PR only",'+restLabel+')';
         formula='IF('+anyOf(blackoutParts)+','+restLabel+','+formula+')';
+      }
+
+      // Entered on a ⛔ day (Australian divisions): pitched while STATUS says no
+      // pitching, or caught while it says no catching / DH/PH/PR only
+      if(mode!=="ll"&&formula!==normalStatus){
+        var stopParts=blackoutParts.slice();
+        if(g2blockPart) stopParts.push(g2blockPart);
+        if(catcherIneligPart) stopParts.push(catcherIneligPart);
+        flagParts.push("AND("+pitchedHere+","+anyOf(stopParts)+")");
+        if(cRef) flagParts.push("AND("+cRef+'<>"",REGEXMATCH('+formula+',"catch|DH/"))');
       }
 
       if(flagParts.length>0)

@@ -31,6 +31,7 @@ Every test named below is in `apps-script/StatusRules.test.js`.
 | 17.6 | "players are ineligible to pitch more than one outing per day, including shorts" | Pitched in game 1: game 2 "⛔ No pitch or catch" (BA, because of 18.1). | "pitched in game 1 = no pitching or catching in game 2" |
 | 17.7 | "the delivery of even one pitch shall be considered one assignment" | Start or P above 0 counts as pitched. **Fixed in this audit:** P past a Short with no Start, or Start bigger than P, is ⚠️ Review, because rest is worked out from Start and would otherwise show Nil. | "an assignment counts even with only P entered", "P past a Short with no Start is flagged", "Start bigger than P is flagged" |
 | 17.8 | "A player once removed from pitching may not pitch again in the same game." | Not trackable from the counts (umpire / scorer). | - |
+| 17.11.1 | "Using a pitcher who has not had the required rest in either a pitching or defensive capacity is considered a serious breach" | **Fixed in this audit:** pitches entered on a ⛔ day, or innings caught while STATUS says no catching or DH/PH/PR only, show ⚠️ Review. Before, the cell only turned black. Catching on a plain "⛔ Rest" day is allowed (pitching rest only). | "Pitched on a rest day is flagged", "Pitched in both games of a day is flagged", "DH/PH/PR only: catching is flagged", "catching on a ⛔ Rest day ... is fine" |
 | 17.9, 17.10 | Scorebook entries, ineligible list to the Chief Umpire | Process. The STATUS column is that list. | - |
 
 ## BA 18 - Pitcher/catcher
@@ -53,6 +54,7 @@ Every test named below is in `apps-script/StatusRules.test.js`.
 | 35.9 Moderate | "One (1) day rest from catching. One (1) day rest from pitching" | 1 day. Next day "⛔ Rest, no catching". | "QLD Women's adult: Moderate = 1 day rest from pitching and catching" |
 | 35.9 Short | "for three (3) short assignments on consecutive days, one (1) day's rest is required from pitching and catching. The third assignment on consecutive days must be a short assignment." | As BA 17.4 / 17.5. | (three-day tests, QLD adult and junior) |
 | 35.10 | "Any Player pitching a Maximum Assignment will be required to complete one (1) day's rest before any playing participation except as a Designated Hitter or for pinch hitting and pinch running." | Rest starts straight away: game 2 the same day "⛔ DH/PH/PR only", next day "⛔ Rest, DH/PH/PR only". | "QLD Women's adult: Maximum in game 1 = DH/PH/PR only in game 2 and the next day" |
+| 35.14.1 | Same wording as BA 17.11.1 | **Fixed in this audit:** as BA 17.11.1. | "caught the day after a Moderate is flagged (BQ 35.9, live case)" |
 | 35.11 | Any pitch is an assignment | As BA 17.7. | as above |
 | 35.12 | "A Player once removed as a pitcher may not pitch again in the same day." | Pitched in game 1: game 2 "⛔ No pitching". | "QLD Women's adult: pitched in game 1 = no pitching in game 2, may catch" |
 
@@ -62,6 +64,14 @@ Every test named below is in `apps-script/StatusRules.test.js`.
 |---|---|---|---|
 | 36.1 | "Any Player who has played the position of catcher in four (4) or more innings, is not eligible to pitch on that calendar day ... catches a single pitch in their fourth innings as catcher in a day" | **Fixed in this audit:** innings caught in games 1 and 2 now add up (2 + 2 = no pitching). Before, each game was counted on its own. Caught first, then pitched, follows entry order. | "2 innings caught in game 1 + 2 in game 2 = no pitching", "2 + 1 innings caught = may still pitch", "pitched game 2 first, then caught" |
 | 36.2 | "A pitcher who exceeds a Short Assignment in a game cannot play the position of catcher for the remainder of that day." | C black for the rest of the day once Start is 31+; catching after that is ⚠️ Review. | "QLD Women's junior: more than a Short = no catching rest of day" |
+
+## Found in the live trackers while auditing
+
+- **Jo Weiss, North QLD Storm (Div 2):** Start 42 (Moderate) in Friday game 2, then 3 innings
+  caught in Saturday game 2, when 35.9 requires one day's rest from catching. Before this
+  audit the C cell was only blacked out; it now shows ⚠️ Review.
+- **Maree Ferguson, Brisbane West Wolves (Div 2):** Start 36 (Moderate) in Friday game 1, then
+  3 innings caught in Friday game 2. This is the case in question 1 below.
 
 ## Questions still open (behaviour unchanged until answered)
 

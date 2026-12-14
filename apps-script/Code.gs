@@ -820,6 +820,16 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
         formula='IF('+anyOf(blackoutParts)+','+restLabel+','+formula+')';
       }
 
+      // Entered on a ⛔ day (Australian divisions): pitched while STATUS says no
+      // pitching, or caught while it says no catching / DH/PH/PR only
+      if(mode!=="ll"&&formula!==normalStatus){
+        var stopParts=blackoutParts.slice();
+        if(g2blockPart) stopParts.push(g2blockPart);
+        if(catcherIneligPart) stopParts.push(catcherIneligPart);
+        flagParts.push("AND("+pitchedHere+","+anyOf(stopParts)+")");
+        if(cRef) flagParts.push("AND("+cRef+'<>"",REGEXMATCH('+formula+',"catch|DH/"))');
+      }
+
       if(flagParts.length>0)
         formula='IF('+anyOf(flagParts)+',"⚠️ Review",'+formula+')';
       statCell.setFormula("="+formula);

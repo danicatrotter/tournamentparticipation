@@ -101,6 +101,7 @@ function team({ division, qld = false, womensDiv = null, dob = "", gamesPerDay =
       return null;
     },
     cBlocked(day, game = 1) { return api.cColour(day, game) === "#222222"; },
+    longest: () => Math.max(...Object.values(formulas).filter(Boolean).map((f) => f.length)),
   };
   return api;
 }
@@ -326,6 +327,48 @@ test("QLD Women's junior: 2 + 1 innings caught = may still pitch (BQ 36.1)", () 
 test("QLD Women's junior: pitched game 2 first, then caught (Start entered first) is fine (BQ 36.1)", () => {
   const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).catch_(1, 1, 2).pitch(1, 2, 20).catch_(1, 2, 2);
   assert.equal(t.status(1, 2), "Nil");
+});
+
+// ── Entries on a ⛔ day are flagged (BA 17.11.1 / BQ 35.14.1: using a player
+// "who has not had the required rest in either a pitching or defensive capacity")
+test("QLD Women's adult: caught the day after a Moderate is flagged (BQ 35.9, live case)", () => {
+  // Moderate (42) in Friday game 2, then 3 innings caught in Saturday game 2
+  const t = team({ ...QLD_ADULT, gamesPerDay: [2, 2, 2] }).pitch(1, 2, 42, 45);
+  assert.equal(t.status(2, 2), "⛔ Rest, no catching");
+  t.catch_(2, 2, 3);
+  assert.equal(t.status(2, 2), "⚠️ Review");
+});
+test("Pitched on a rest day is flagged", () => {
+  const t = team(AYC18).pitch(1, 1, 50);
+  assert.equal(t.status(2), "⛔ Rest");
+  t.pitch(2, 1, 10);
+  assert.equal(t.status(2), "⚠️ Review");
+});
+test("AYC U18: catching on a ⛔ Rest day (pitching rest only) is fine (BA 17.2, 18.1)", () => {
+  const t = team(AYC18).pitch(1, 1, 50).catch_(2, 1, 5);
+  assert.equal(t.status(2), "⛔ Rest");
+});
+test("Pitched in both games of a day is flagged (BA 17.6, BQ 35.12)", () => {
+  for (const cfg of [AYC18, QLD_ADULT, QLD_JUNIOR]) {
+    const t = team({ ...cfg, gamesPerDay: [2, 1] }).pitch(1, 1, 10).pitch(1, 2, 5);
+    assert.equal(t.status(1, 2), "⚠️ Review", cfg.division);
+  }
+});
+test("QLD Women's adult: caught in game 2 after pitching game 1 is not flagged (BQ 36 under 18 only)", () => {
+  const t = team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).pitch(1, 1, 20).catch_(1, 2, 5);
+  assert.equal(t.status(1, 2), "⛔ No pitching");
+});
+test("DH/PH/PR only: catching is flagged (BA 17.2.1 / BQ 35.10)", () => {
+  const t = team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).pitch(1, 1, 90).catch_(1, 2, 2);
+  assert.equal(t.status(1, 2), "⚠️ Review");
+  assert.equal(team(AYC18).pitch(1, 1, 90).catch_(2, 1, 1).status(2), "⚠️ Review");
+});
+test("STATUS formulas stay well inside Google's length limit", () => {
+  // A cell holds at most 50,000 characters
+  for (const cfg of [AYC18, QLD_ADULT, QLD_JUNIOR, { division: "JL", dob: "2012-06-01" }]) {
+    const n = team({ ...cfg, gamesPerDay: [2, 2, 2, 2, 2, 2, 2] }).longest();
+    assert.ok(n < 25000, cfg.division + ": " + n);
+  }
 });
 
 test("Instructions build for every division", () => {
