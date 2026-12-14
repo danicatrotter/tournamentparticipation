@@ -34,9 +34,13 @@ export default function ExistingTracker() {
   const [renName,   setRenName]   = useState("");
   const [renMsg,    setRenMsg]    = useState(null);
 
+  const [gpdTeam,   setGpdTeam]   = useState("");     // "" = every team
+  const [gpdDays,   setGpdDays]   = useState([]);     // games per day
+  const [gpdMsg,    setGpdMsg]    = useState(null);
+
   const load = async (keepMessages=false) => {
     setBusy("load"); setLoadErr("");
-    if (!keepMessages) { setPlayerMsg(null); setLadderMsg(null); setDobMsg(null); setRenMsg(null); }
+    if (!keepMessages) { setPlayerMsg(null); setLadderMsg(null); setDobMsg(null); setRenMsg(null); setGpdMsg(null); }
     try {
       const data = await callApi({ action:"listTeams", sheetUrl });
       setInfo(data);
@@ -47,6 +51,8 @@ export default function ExistingTracker() {
       setNewRules(data.ladderSystem || "");
       setDobTeam(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
       setRenTeam(t => data.teams.some(x=>x.name===t) ? t : (data.teams[0]?.name || ""));
+      setGpdTeam(t => (t && data.teams.some(x=>x.name===t)) ? t : "");
+      setGpdDays([]);
     } catch(err) {
       setInfo(null); setLoadErr(err.message);
     } finally { setBusy(""); }
@@ -126,6 +132,29 @@ export default function ExistingTracker() {
       await load(true);
     } catch(err) {
       setRenMsg({ok:false,text:err.message});
+    } finally { setBusy(""); }
+  };
+
+  // Games per day: the chosen team's current schedule (first team's for "every team")
+  const gpdSource = info ? (info.teams.find(t=>t.name===gpdTeam) || info.teams[0]) : null;
+  const gpdCurrent = (gpdSource?.days || []).map(d=>d.games);
+  const gpdShown = gpdDays.length===gpdCurrent.length ? gpdDays : gpdCurrent;
+  const gpdDiffers = (info?.teams||[]).filter(t=>!gpdTeam||t.name===gpdTeam)
+    .some(t=>(t.days||[]).some((d,i)=>d.games!==gpdShown[i]));
+
+  const saveGamesPerDay = async () => {
+    const who = gpdTeam || "every team";
+    if (!confirm(`Rebuild ${who}'s tab${gpdTeam?"":"s"} with these games per day? Pitch counts, catching and DO entries are kept and moved to the right game.`)) return;
+    setBusy("gpd"); setGpdMsg(null);
+    try {
+      const data = await callApi({ action:"setGamesPerDay", sheetUrl, teamName:gpdTeam, days:gpdShown });
+      setGpdMsg({ok:true,text: data.changed.length
+        ? `✅ Updated ${data.changed.join(", ")}. Entries were moved to their game and every STATUS formula was rebuilt.`
+        : "No changes - those teams already had these games per day."});
+      setGpdDays([]);
+      await load(true);
+    } catch(err) {
+      setGpdMsg({ok:false,text:err.message});
     } finally { setBusy(""); }
   };
 
@@ -326,6 +355,39 @@ export default function ExistingTracker() {
                 {busy==="rename" ? "Renaming…" : "✏️ Rename Team"}
               </button>
               {renMsg && <div style={renMsg.ok?okBox:errBox}>{renMsg.text}</div>}
+            </div>
+          </div>
+
+          {/* ── Games per day ──────────────────────────────────────────── */}
+          <div style={sec}>
+            <div style={secT}>📅 Games per Day</div>
+            <div style={{fontSize:"0.82rem",color:"#8fa8c8",marginBottom:14}}>
+              If a team's schedule was set up with the wrong number of games, fix it here. The team's tab is rebuilt with the right game columns; pitch counts, catching and DO entries already entered stay with their day and game, and every STATUS formula is rebuilt. A game can only be removed if nothing has been entered in it.
+            </div>
+            <div style={card}>
+              <label style={lbl}>Team</label>
+              <select style={sel} value={gpdTeam} onChange={e=>{setGpdTeam(e.target.value); setGpdDays([]); setGpdMsg(null);}}>
+                <option value="">Every team</option>
+                {info.teams.map(t=><option key={t.name} value={t.name}>{t.name}</option>)}
+              </select>
+              <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
+                {(gpdSource?.days||[]).map((d,i)=>(
+                  <div key={i} style={{background:"rgba(200,168,75,0.05)",border:"1px solid rgba(200,168,75,0.14)",
+                    borderRadius:6,padding:"5px 10px",display:"flex",alignItems:"center",gap:7}}>
+                    <span style={{color:"#8fa8c8",fontSize:"0.76rem"}}>{d.label}</span>
+                    <select style={{...sel,width:88,padding:"3px 6px",fontSize:"0.76rem"}} value={gpdShown[i]}
+                      onChange={e=>{const v=[...gpdShown]; v[i]=Number(e.target.value); setGpdDays(v); setGpdMsg(null);}}>
+                      <option value={1}>1 Game</option>
+                      <option value={2}>2 Games</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+              {!gpdTeam && <div style={sub}>Every team gets this schedule. Starting point shown: {info.teams[0]?.name}'s current schedule.</div>}
+              <button style={{...btn(),marginTop:14}} disabled={busy==="gpd"||!gpdDiffers} onClick={saveGamesPerDay}>
+                {busy==="gpd" ? "Rebuilding…" : "📅 Save Games per Day"}
+              </button>
+              {gpdMsg && <div style={gpdMsg.ok?okBox:errBox}>{gpdMsg.text}</div>}
             </div>
           </div>
 

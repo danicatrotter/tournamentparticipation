@@ -22,6 +22,7 @@ function doPost(e) {
     else if(data.action==="applyDefaultAges") result=applyDefaultAges(data);
     else if(data.action==="recalculate")      result=recalculateFromSite(data);
     else if(data.action==="renameTeam")       result=renameTeam(data);
+    else if(data.action==="setGamesPerDay")   result=setGamesPerDay(data);
     else                                result={ url:createTournamentSheet(data) };
     // Keep the Ladder's "Recalculate" link pointing at the web form's address
     if(data.action&&data.action!=="recalculate"&&data.sheetUrl&&data.siteUrl){
@@ -43,7 +44,7 @@ function doPost(e) {
 function checkScriptFiles() {
   var missing=[];
   if(typeof computeLadder!=="function")    missing.push("Ladder.gs");
-  if(typeof listTrackerTeams!=="function"||typeof renameTeam!=="function") missing.push("ExistingSheets.gs (latest version)");
+  if(typeof listTrackerTeams!=="function"||typeof setGamesPerDay!=="function") missing.push("ExistingSheets.gs (latest version)");
   if(missing.length) throw new Error("The Apps Script project is missing "+missing.join(" and ")+
     ". Add it in the Apps Script editor (+ → Script), paste in the code, save, then Deploy → Manage deployments → New version.");
 }
