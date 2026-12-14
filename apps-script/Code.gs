@@ -9,12 +9,6 @@ function doPost(e) {
   output.setMimeType(ContentService.MimeType.JSON);
   try {
     var data = JSON.parse(e.postData.contents);
-    // Self-update first, so it still works if another file is missing or old
-    if(data.action==="updateNow"){
-      var upd=checkForUpdate(false); upd.ok=true;
-      output.setContent(JSON.stringify(upd));
-      return output;
-    }
     checkScriptFiles();
     var result;
     // Existing-sheet tools live in ExistingSheets.gs
@@ -45,14 +39,22 @@ function doPost(e) {
   return output;
 }
 
-// The project needs all three files. A missing one otherwise shows up as a
-// cryptic "... is not defined" error, so name the file instead.
+// The project needs all the code (one pasted file, apps-script/combined/Code.gs).
+// A missing part otherwise shows up as a cryptic "... is not defined" error.
 function checkScriptFiles() {
   var missing=[];
   if(typeof computeLadder!=="function")    missing.push("Ladder.gs");
   if(typeof listTrackerTeams!=="function"||typeof setGamesPerDay!=="function") missing.push("ExistingSheets.gs (latest version)");
   if(missing.length) throw new Error("The Apps Script project is missing "+missing.join(" and ")+
-    ". Add it in the Apps Script editor (+ → Script), paste in the code, save, then Deploy → Manage deployments → New version.");
+    ". Paste apps-script/combined/Code.gs from GitHub over Code.gs, delete any other script files, save, then Deploy → Manage deployments → New version.");
+}
+
+// An earlier self-updater installed an hourly trigger that calls this. It is
+// no longer used: the trigger removes itself the next time it fires.
+function checkForUpdate() {
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if(t.getHandlerFunction()==="checkForUpdate") ScriptApp.deleteTrigger(t);
+  });
 }
 
 // Run this once from the Apps Script editor (select it, click Run, allow access)
