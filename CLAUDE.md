@@ -96,6 +96,9 @@ Finals brackets: https://www.littleleague.org/downloads/double-elimination-tourn
   the day after a Moderate or more (BQ 35.9). Any pitch is an assignment (Start or P).
 - Same day (BA 17.6, 17.2.2, 18.1): pitched in game 1 = "⛔ No pitch or catch" in
   game 2; 46+ = "⛔ DH/PH/PR only"; caught in game 1 = "⛔ No pitching".
+- ⚠️ Review when Start is past the daily limit (95 / 105 / 120 Open; BA 17.1.2, BQ 35.4),
+  when P is past a Short with no Start, or Start > P. BQ 36.1 counts innings caught across
+  the whole day. Clause-by-clause audit with open questions: `docs/pitching-rules-audit.md`.
 - Any change to these rules needs a matching test in `StatusRules.test.js`.
 
 ## Conventions
