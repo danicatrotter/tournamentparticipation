@@ -1,5 +1,6 @@
 // Self-updater tests. Run: npm test
-// GitHub and the Apps Script API are simulated; checks what gets installed and deployed.
+// GitHub's zip download and the Apps Script API are simulated; checks what gets
+// installed and deployed.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -13,19 +14,26 @@ function setup({ sha = "abc1234def", stored = null, projectManifest = MANIFEST, 
   const ctx = { console };
   vm.createContext(ctx);
   for (const f of ["Code.gs", "Ladder.gs", "ExistingSheets.gs", "Updater.gs"]) vm.runInContext(fs.readFileSync(path.join(__dirname, f), "utf8"), ctx);
-  const props = stored ? { deployedSha: stored } : {};
+  const props = stored ? { deployedHash: stored } : {};
   const calls = [];
   let content = [{ name: "appsscript", type: "JSON", source: projectManifest }, { name: "Code", type: "SERVER_JS", source: "old" }, ...extra];
   const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === "string" ? body : JSON.stringify(body)) });
+  const zipFiles = () => [...githubFiles, "Ladder.test.js", "appsscript.json", "test/formulaEval.js"]
+    .map((name) => ({ name: "tournamentparticipation-main/apps-script/" + name,
+      text: name === "appsscript.json" ? githubManifest : "// " + name + " @ " + sha }))
+    .concat([{ name: "tournamentparticipation-main/src/pages/review.mjs", text: "x" }]);
+  ctx.Utilities = {
+    unzip: (blob) => blob.files.map((f) => ({ getName: () => f.name, getDataAsString: () => f.text })),
+    computeDigest: (alg, text) => [...require("node:crypto").createHash("sha256").update(text).digest()].map((b) => (b > 127 ? b - 256 : b)),
+    DigestAlgorithm: { SHA_256: "SHA_256" }, Charset: { UTF_8: "UTF_8" },
+  };
   ctx.UrlFetchApp = {
     fetch(url, opts = {}) {
       const m = (opts.method || "get").toLowerCase();
       calls.push(m + " " + url.replace(/^https:\/\/[^/]+/, ""));
-      if (url.endsWith("/commits/main")) return reply(200, { sha });
-      if (url.includes("/contents/apps-script")) return reply(200, [...githubFiles, "Ladder.test.js", "appsscript.json"].map((name) => ({ name, type: "file" })).concat([{ name: "test", type: "dir" }]));
-      if (url.startsWith("https://raw.githubusercontent.com/")) {
-        const name = url.split("/").pop();
-        return reply(200, name === "appsscript.json" ? githubManifest : "// " + name + " @ " + sha);
+      if (url.startsWith("https://codeload.github.com/")) {
+        const blob = { files: zipFiles(), setContentType: () => blob };
+        return { getResponseCode: () => 200, getBlob: () => blob };
       }
       if (url.endsWith("/content") && m === "get") return reply(200, { files: content });
       if (url.endsWith("/content") && m === "put") { content = JSON.parse(opts.payload).files; return reply(200, {}); }
@@ -54,19 +62,22 @@ test("new commit: every .gs file installed, manifest kept, live web app moved to
   assert.equal(s.content().find((f) => f.name === "Code").source, "// Code.gs @ abc1234def");
   assert.equal(s.content().find((f) => f.name === "appsscript").source, MANIFEST);
   assert.equal(s.ctx.deployed.deploymentConfig.versionNumber, 42);
-  assert.equal(s.props.deployedSha, "abc1234def");
-  assert.ok(!s.calls.some((c) => c.includes("Ladder.test.js")), "test files are not installed");
+  assert.match(s.props.deployedHash, /^[0-9a-f]{64}$/);
+  assert.ok(!names.includes("Ladder.test") && !names.includes("formulaEval"), "test files are not installed");
+  assert.equal(s.calls.filter((c) => c.includes("/zip/refs/heads/main")).length, 1, "one download"); assert.ok(!s.calls.some((c) => c.includes("/repos/")), "no GitHub API calls");
 });
 
-test("same commit as last time: nothing is changed", () => {
-  const s = setup({ stored: "abc1234def" });
+test("same code as last time: nothing is changed", () => {
+  const first = setup(); first.ctx.checkForUpdate(false);
+  const s = setup({ stored: first.props.deployedHash });
   const r = s.ctx.checkForUpdate(false);
   assert.equal(r.updated, false);
   assert.ok(!s.calls.some((c) => c.startsWith("put")));
 });
 
 test("the hourly trigger's event object does not force an update", () => {
-  const s = setup({ stored: "abc1234def" });
+  const first = setup(); first.ctx.checkForUpdate(false);
+  const s = setup({ stored: first.props.deployedHash });
   assert.equal(s.ctx.checkForUpdate({ triggerUid: "1" }).updated, false);
 });
 
@@ -75,7 +86,7 @@ test("new permissions in GitHub's manifest: stops before changing anything", () 
   const s = setup({ githubManifest: JSON.stringify(more) });
   assert.throws(() => s.ctx.checkForUpdate(false), /needs different permissions/);
   assert.ok(!s.calls.some((c) => c.startsWith("put") || c.startsWith("post")));
-  assert.equal(s.props.deployedSha, undefined);
+  assert.equal(s.props.deployedHash, undefined);
 });
 
 test("refuses an incomplete GitHub folder", () => {
