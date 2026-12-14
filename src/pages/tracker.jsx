@@ -4,8 +4,7 @@ import {
   uid, parseRosterPaste, LADDER_SYSTEMS, defaultLadderSystem, qldMaxPlayers, callApi,
   inp, sel, lbl, sub, card, sec, secT, divider, btn,
 } from "./shared.js";
-
-const DAYS_OF_WEEK = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+import { DAYS_OF_WEEK, getDayLabels, buildTeamsPayload, reviewWarnings } from "./review.mjs";
 const DIVISIONS = ["LL","IL","JL","SL","AYC U16","AYC U18","AWC","AYWC"];
 const DIVISION_NAMES = {
   "LL":     "Little League (LL)",
@@ -38,18 +37,7 @@ const emptyTeam   = (dayCount) => ({
   schedule: Array.from({length:dayCount},(_,i)=>({dayIdx:i,games:1})),
   players:[emptyPlayer()]
 });
-const emptyDay = (i) => ({ id:uid(), label:DAYS_OF_WEEK[i%7] });
-
-// Auto-fill day labels from a start date
-const getDayLabels = (startDateStr, count) => {
-  if (!startDateStr) return Array.from({length:count},(_,i)=>DAYS_OF_WEEK[i%7]);
-  const base = new Date(startDateStr);
-  return Array.from({length:count}, (_,i) => {
-    const d = new Date(base);
-    d.setDate(d.getDate()+i);
-    return DAYS_OF_WEEK[d.getDay()===0?6:d.getDay()-1]; // Mon=0
-  });
-};
+const emptyDay = (i) => ({ id:uid(), label:DAYS_OF_WEEK[i%7], games:1 });
 
 export default function App() {
   const [step,        setStep]        = useState(1);
@@ -64,6 +52,7 @@ export default function App() {
   const [womensDiv,   setWomensDiv]   = useState(1);   // QLD Women's State Titles: Division 1 or 2
   const showWomensDiv = qldNorms && division==="AWC";
   const [mode,        setMode]        = useState("new");  // "new" | "existing"
+  const [sameSchedule,setSameSchedule]= useState(true);   // every team plays the games set on each day
   const [days,        setDays]        = useState([emptyDay(0),emptyDay(1),emptyDay(2)]);
   const [teams,       setTeams]       = useState(() => [emptyTeam(3), emptyTeam(3)]);
   const [sheetUrl,    setSheetUrl]    = useState("");
@@ -89,7 +78,7 @@ export default function App() {
     const labels = getDayLabels(startDate, n);
     setDays(prev => {
       const next = [...prev];
-      while (next.length < n) next.push({id:uid(), label: labels[next.length]||DAYS_OF_WEEK[next.length%7]});
+      while (next.length < n) next.push({id:uid(), label: labels[next.length]||DAYS_OF_WEEK[next.length%7], games:1});
       return next.slice(0,n).map((d,i) => startDate ? {...d, label:labels[i]||d.label} : d);
     });
     setTeams(prev => prev.map(t => {
@@ -103,6 +92,12 @@ export default function App() {
   };
 
   const updateDay = (i,f,v) => setDays(p => p.map((d,j) => j===i ? {...d,[f]:v} : d));
+
+  // Turning "same schedule" off starts each team from the shared day settings
+  const toggleSameSchedule = (on) => {
+    if (!on) setTeams(p => p.map(t => ({...t, schedule: days.map((d,i)=>({dayIdx:i, games:Number(d.games)||1}))})));
+    setSameSchedule(on);
+  };
 
   const addTeam    = () => setTeams(p => p.length < 20 ? [...p, emptyTeam(numDays)] : p);
   const removeTeam = (id) => setTeams(p => p.filter(t=>t.id!==id));
@@ -138,28 +133,24 @@ export default function App() {
     setPasteText(tx=>({...tx,[tid]:""}));
   };
 
-  const handleSubmit = useCallback(async () => {
+  const form = { teams, days, sameSchedule, startDate, division, finalsTeams };
+
+  // Step 1 -> 5: check the basics, then show the review screen
+  const handleReview = () => {
     if (!email)     { alert("Please enter your email address."); return; }
     if (!startDate) { alert("Please enter the tournament start date."); return; }
     const overMax = teams.find(t => t.players.length > maxPlayers);
     if (overMax) { alert(`${overMax.name.trim() || "A team"} has ${overMax.players.length} players. The maximum for ${showWomensDiv ? `Women's Division ${womensDiv}` : division}${qldNorms ? " (QLD State Titles)" : ""} is ${maxPlayers}.`); return; }
+    setStep(5);
+    window.scrollTo(0,0);
+  };
+
+  const handleSubmit = useCallback(async () => {
     setStep(2);
     try {
-      const teamsPayload = teams.map((t,i) => ({
-        name: t.name.trim() || `Team ${i+1}`,
-        days: days.map((d,i) => {
-          const sched = t.schedule && t.schedule.find(s=>s.dayIdx===i);
-          return { label:d.label, games: sched ? sched.games : 1 };
-        }),
-        players: t.players.map(p=>({
-          surname:   p.surname   || "Surname",
-          firstName: p.firstName || "FirstName",
-          number:    p.number    || "",
-          dob:       p.dob       || "",
-        })),
-      }));
       const data = await callApi({
-        tournamentName:tourneyName, startDate, email, division, teams:teamsPayload,
+        tournamentName:tourneyName, startDate, email, division,
+        teams:buildTeamsPayload(teams, days, sameSchedule),
         finalsTeams: Math.min(finalsTeams, teams.length), ladderSystem, qldNorms,
         ...(showWomensDiv ? { womensDiv } : {}),
       });
@@ -169,7 +160,7 @@ export default function App() {
       setErrMsg(err.message);
       setStep(4);
     }
-  }, [tourneyName, startDate, email, division, days, teams, finalsTeams, ladderSystem, qldNorms, maxPlayers, showWomensDiv, womensDiv]);
+  }, [tourneyName, startDate, email, division, days, teams, sameSchedule, finalsTeams, ladderSystem, qldNorms, showWomensDiv, womensDiv]);
 
   // ── Step screens ───────────────────────────────────────────────────────────
   if (step===2) return (
@@ -230,6 +221,7 @@ export default function App() {
           setWomensDiv(1);
           setDays([emptyDay(0),emptyDay(1),emptyDay(2)]);
           setTeams([emptyTeam(3),emptyTeam(3)]);
+          setSameSchedule(true);
           setSheetUrl("");
           setErrMsg("");
           setStep(1);
@@ -244,6 +236,64 @@ export default function App() {
       </div>
     </div>
   );
+
+  if (step===5) {
+    const payload = buildTeamsPayload(teams, days, sameSchedule);
+    const warnings = reviewWarnings(form);
+    const row = (k,v) => (
+      <div style={{display:"grid",gridTemplateColumns:"170px 1fr",gap:10,padding:"6px 0",borderBottom:"1px solid rgba(200,168,75,0.1)"}}>
+        <span style={{color:"#8fa8c8"}}>{k}</span><span style={{color:"#e8dcc8"}}>{v}</span>
+      </div>
+    );
+    const sched = (t) => t.days.map(d=>`${d.label} ${d.games}`).join(" · ");
+    const allSame = payload.every(t=>sched(t)===sched(payload[0]));
+    return (
+      <div style={{minHeight:"100vh",background:"#0a1628",fontFamily:"Georgia,serif",color:"#e8dcc8",padding:"32px 20px 80px"}}>
+        <div style={{maxWidth:760,margin:"0 auto"}}>
+          <div style={{textAlign:"center",color:"#c8a84b",fontSize:"1.3rem",fontWeight:"bold",letterSpacing:"0.08em",marginBottom:6}}>CHECK BEFORE CREATING</div>
+          <div style={{textAlign:"center",color:"#8fa8c8",fontSize:"0.86rem",marginBottom:20}}>Fixing these later means rebuilding tabs mid-tournament. Take a minute to check them now.</div>
+
+          <div style={sec}>
+            <div style={secT}>📋 Summary</div>
+            <div style={{fontSize:"0.86rem"}}>
+              {row("Tournament", tourneyName)}
+              {row("Division", (showWomensDiv ? `Women's Division ${womensDiv}` : DIVISION_NAMES[division]) + (qldNorms ? " · QLD State Titles (BQ norms)" : ""))}
+              {row("Days", days.map((d,i)=>`${d.label}`).join(", ") + `  (from ${startDate})`)}
+              {row("Games per day", allSame ? `${sched(payload[0])}  -  same for every team` : "Different per team - see below")}
+              {row("Teams", `${payload.length}`)}
+              {row("Ladder", `${LADDER_SYSTEMS[ladderSystem]} · ${finalsTeams ? `top ${Math.min(finalsTeams,payload.length)} to finals` : "no finals line"}`)}
+              {row("Shared to", email)}
+            </div>
+            <div style={{marginTop:14}}>
+              {payload.map(t=>(
+                <div key={t.name} style={{fontSize:"0.8rem",color:"#c8d8e8",padding:"3px 0"}}>
+                  <strong style={{color:"#c8a84b"}}>{t.name}</strong> - {t.players.length} player{t.players.length===1?"":"s"}{allSame ? "" : `  ·  ${sched(t)}`}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={sec}>
+            <div style={secT}>{warnings.length ? `⚠️ ${warnings.length} thing${warnings.length===1?"":"s"} to check` : "✅ Nothing looks wrong"}</div>
+            {warnings.length ? (
+              <ul style={{margin:0,paddingLeft:20,fontSize:"0.84rem",lineHeight:1.7,color:"#f0c080"}}>
+                {warnings.map((w,i)=><li key={i}>{w}</li>)}
+              </ul>
+            ) : (
+              <div style={{fontSize:"0.84rem",color:"#a8e0b8"}}>Schedules add up, every team has players, and day names match the start date.</div>
+            )}
+          </div>
+
+          <div style={{display:"flex",gap:12,justifyContent:"center",marginTop:24,flexWrap:"wrap"}}>
+            <button style={{...btn("ghost"),padding:"12px 28px"}} onClick={()=>setStep(1)}>← Back and Fix</button>
+            <button style={{...btn(),padding:"12px 28px"}} onClick={handleSubmit}>
+              {warnings.length ? "⚾ Create Anyway" : "⚾ Looks Right - Create"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (step===4) return (
     <div style={{minHeight:"100vh",background:"#0a1628",display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:20,fontFamily:"Georgia,serif",padding:24,textAlign:"center"}}>
@@ -371,21 +421,35 @@ export default function App() {
             </div>}
           </div>
 
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(155px,1fr))",gap:7}}>
+          <label style={{...lbl, display:"flex", alignItems:"center", gap:8, cursor:"pointer", marginBottom:10}}>
+            <input type="checkbox" checked={sameSchedule} onChange={e=>toggleSameSchedule(e.target.checked)}/>
+            Every team plays the same number of games each day
+          </label>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:7}}>
             {days.map((d,i)=>(
               <div key={d.id} style={{
                 background:"rgba(200,168,75,0.06)", border:"1px solid rgba(200,168,75,0.18)",
                 borderRadius:7, padding:"8px 12px",
-                display:"flex", alignItems:"center", gap:8,
+                display:"flex", flexWrap:"wrap", alignItems:"center", gap:8,
               }}>
                 <span style={{color:"#c8a84b",fontWeight:"bold",fontSize:"0.78rem",minWidth:44}}>Day {i+1}</span>
-                <select style={{...sel,padding:"5px 7px",fontSize:"0.8rem"}} value={d.label}
+                <select style={{...sel,padding:"5px 7px",fontSize:"0.8rem",flex:1}} value={d.label}
                   onChange={e=>updateDay(i,"label",e.target.value)}>
                   {DAYS_OF_WEEK.map(dn=><option key={dn}>{dn}</option>)}
                 </select>
+                {sameSchedule && (
+                  <select style={{...sel,padding:"5px 7px",fontSize:"0.8rem",width:"100%"}} value={d.games||1}
+                    onChange={e=>updateDay(i,"games",Number(e.target.value))}>
+                    <option value={1}>1 Game</option>
+                    <option value={2}>2 Games</option>
+                  </select>
+                )}
               </div>
             ))}
           </div>
+          <div style={sub}>{sameSchedule
+            ? "Set the games for each day once here. Untick only if some teams play a different number of games on a day."
+            : "Each team's games per day are set in its card below. The review step flags any team that differs from the rest."}</div>
         </div>
 
         {/* ── Teams ─────────────────────────────────────────────────────── */}
@@ -403,8 +467,8 @@ export default function App() {
                   <button style={{...btn("danger"),padding:"8px 12px"}} onClick={()=>removeTeam(team.id)}>✕ Remove</button>}
               </div>
 
-              {/* Games per day */}
-              <div style={{marginBottom:14}}>
+              {/* Games per day (only when teams have their own schedules) */}
+              {!sameSchedule && <div style={{marginBottom:14}}>
                 <div style={{fontSize:"0.76rem",color:"#c8a84b",fontWeight:"bold",marginBottom:7,letterSpacing:"0.05em"}}>GAMES PER DAY</div>
                 <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(155px,1fr))",gap:6}}>
                   {days.map((d,i)=>{
@@ -425,7 +489,7 @@ export default function App() {
                     );
                   })}
                 </div>
-              </div>
+              </div>}
 
               {/* Paste roster */}
               <div style={{marginBottom:10}}>
@@ -492,8 +556,8 @@ export default function App() {
 
         {/* Submit */}
         <div style={{textAlign:"center",marginTop:28}}>
-          <button style={{...btn(),padding:"15px 48px",fontSize:"1rem",letterSpacing:"0.08em"}} onClick={handleSubmit}>
-            ⚾ Create My Spreadsheet
+          <button style={{...btn(),padding:"15px 48px",fontSize:"1rem",letterSpacing:"0.08em"}} onClick={handleReview}>
+            ⚾ Review &amp; Create
           </button>
           <div style={{color:"#5a7a9a",fontSize:"0.78rem",marginTop:10}}>
             Your sheet will be created in Google Drive and shared to your email address.

@@ -24,6 +24,12 @@ Google Sheet.
   entry to its day and game (tested in `GamesPerDay.test.js`).
 - `src/pages/existing.jsx`: "Existing Tracker" screen; `src/pages/shared.js`:
   shared styles and helpers.
+- `src/pages/review.mjs`: the review step shown before a tracker is created
+  (summary + likely set-up mistakes, e.g. an odd number of team-games on a day).
+  Tested by `src/pages/review.test.mjs`.
+- Protection: every team tab, Results, Ladder and the setup tab get one
+  warning-only sheet protection (`warnProtect`, `PROTECT_NOTE`); entry cells are
+  left free. Rebuilt by every tool that changes a tab (`Protection.test.js`).
 
 ## Ladder rule sets (chosen per tournament, `cfg.ladderSystem`)
 
