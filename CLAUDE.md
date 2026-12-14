@@ -20,6 +20,8 @@ Google Sheet.
   add players with full formulas, add a ladder to an old tracker, rename a team).
   Team names are matched by name in the config, Results rows and Ladder, so a
   rename must go through `renameTeam` (tested in `TeamRename.test.js`).
+  `setGamesPerDay` rebuilds a team tab for a corrected schedule, moving every
+  entry to its day and game (tested in `GamesPerDay.test.js`).
 - `src/pages/existing.jsx`: "Existing Tracker" screen; `src/pages/shared.js`:
   shared styles and helpers.
 

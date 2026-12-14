@@ -13,6 +13,8 @@
 //                    STATUS formulas for the new age
 //   renameTeam     - rename a team: its tab, the stored setup, every Results
 //                    row, the Results dropdowns and the Ladder
+//   setGamesPerDay - change how many games a team plays each day; rebuilds the
+//                    tab with every pitch count, catching and DO entry kept
 // ═══════════════════════════════════════════════════════════════════════
 
 var TEAM_FIRST_ROW   = 4;
@@ -130,7 +132,8 @@ function listTrackerTeams(data) {
     finalsTeams:    Number(cfg.finalsTeams)||0,
     teams: (cfg.teams||[]).map(function(t){
       var sh=ss.getSheetByName(t.name);
-      return { name:t.name, players: sh ? countRosterRows(sh) : null, roster: sh ? readRoster(sh) : [] };
+      return { name:t.name, players: sh ? countRosterRows(sh) : null, roster: sh ? readRoster(sh) : [],
+               days:(t.days||[]).map(function(d){ return { label:d.label, games:Number(d.games)||0 }; }) };
     }),
   };
 }
@@ -526,4 +529,138 @@ function renameTeamInSpreadsheet(ss, oldName, newName) {
   if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss);
   SpreadsheetApp.flush();
   return { oldName:oldName, newName:newName, resultsRenamed:renamed, tabWasRenamed:!oldTab };
+}
+
+// ── setGamesPerDay ────────────────────────────────────────────────────────────
+// Where each existing game goes when a team's games per day change.
+// oldDays/newDays: [{label, games}] (same days, same order).
+// Returns { moves:[{from, to}] (game indexes), dropped:[old game indexes] }.
+function planGameChange(oldDays, newDays) {
+  if(oldDays.length!==newDays.length) throw new Error("The number of days can't be changed here.");
+  var oldGames=buildGameList(oldDays), newGames=buildGameList(newDays);
+  var moves=[], dropped=[];
+  oldGames.forEach(function(g,from){
+    var to=-1;
+    newGames.forEach(function(n,ni){ if(n.dayIdx===g.dayIdx&&n.gameNum===g.gameNum) to=ni; });
+    if(to<0) dropped.push(from); else moves.push({from:from,to:to});
+  });
+  return { moves:moves, dropped:dropped };
+}
+
+// data: {sheetUrl, teamName ("" = every team), days:[games per day]}
+function setGamesPerDay(data) {
+  var ss=openTracker(data.sheetUrl);
+  var lock=LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cfg=readConfig(ss);
+    var counts=(data.days||[]).map(Number);
+    counts.forEach(function(n){
+      if(!(n===1||n===2)) throw new Error("Each day must have 1 or 2 games.");
+    });
+    var teams=data.teamName ? [findTeam(cfg, data.teamName)] : (cfg.teams||[]);
+    if(!teams[0]) throw new Error('There is no team called "'+data.teamName+'" in this tracker.');
+    var changed=[];
+    teams.forEach(function(team){
+      var oldDays=team.days||[];
+      if(counts.length!==oldDays.length)
+        throw new Error("This tracker has "+oldDays.length+" days; send games for every day.");
+      var newDays=oldDays.map(function(d,i){ return { label:d.label, games:counts[i] }; });
+      if(newDays.every(function(d,i){ return d.games===Number(oldDays[i].games); })) return;
+      var sh=ss.getSheetByName(team.name);
+      if(!sh) throw new Error('The "'+team.name+'" tab is missing. If it was renamed, use Rename Team first.');
+      rebuildTeamGames(sh, team, oldDays, newDays, cfg);
+      team.days=newDays;
+      changed.push(team.name);
+    });
+    writeConfig(ss,cfg);
+    var added=changed.length ? ensureResultRows(ss, expectedPoolGames(cfg.teams)+2) : 0;
+    if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss);
+    SpreadsheetApp.flush();
+    return { changed:changed, resultRowsAdded:added };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Rebuild a team tab for new games per day, keeping roster, notes and entries
+function rebuildTeamGames(sh, team, oldDays, newDays, cfg) {
+  var division=cfg.division, cols=getGameColumns(division), G=cols.length;
+  var iStat=colIdx(cols,"STATUS");
+  var plan=planGameChange(oldDays, newDays);
+  var n=countRosterRows(sh);
+  var oldWidth=TEAM_ROSTER_COLS+buildGameList(oldDays).length*G;
+  var roster=n ? sh.getRange(TEAM_FIRST_ROW,1,n,oldWidth) : null;
+  var vals=roster ? roster.getValues() : [];
+  var forms=roster ? roster.getFormulas() : [];
+  var notes=n ? sh.getRange(TEAM_FIRST_ROW,1,n,1).getNotes() : [];
+
+  // Entries in a game that would be removed: refuse, nothing is changed
+  plan.dropped.forEach(function(gi){
+    for(var r=0;r<n;r++) for(var c=0;c<G;c++){
+      if(c===iStat&&forms[r][TEAM_ROSTER_COLS+gi*G+c]) continue;
+      if(String(vals[r][TEAM_ROSTER_COLS+gi*G+c]).trim()!==""){
+        var g=buildGameList(oldDays)[gi];
+        throw new Error(team.name+": "+g.dayLabel+" game "+g.gameNum+" already has entries. Clear them first if that game is not being played.");
+      }
+    }
+  });
+
+  var players=vals.map(function(v,r){
+    var m=String(notes[r][0]||"").match(/DOB:([\d-]+)/);
+    return { surname:v[0], firstName:v[1], number:v[2], dob:m ? m[1] : "" };
+  });
+  var games=buildGameList(newDays);
+  var maxCols=sh.getMaxColumns();
+  sh.getRange(1,1,Math.max(sh.getMaxRows(),3),maxCols).breakApart();
+  var need=TEAM_ROSTER_COLS+games.length*G;
+  if(maxCols<need) sh.insertColumnsAfter(maxCols, need-maxCols);
+  // Builds headers, borders, DOB notes, STATUS formulas and colour rules
+  buildTeamSheet(sh,{players:players},games,cols,cfg.tournamentName,cfg.startDate,division,!!cfg.qldNorms,cfg.womensDiv||null);
+  if(!n) return;
+  sh.getRange(TEAM_FIRST_ROW,1,n,1).setNotes(notes);  // any other note text kept as it was
+
+  // Entries back into their game's new columns. STATUS formulas were rebuilt;
+  // a typed STATUS value ("✅ Verified") goes back over its formula.
+  plan.moves.forEach(function(m){
+    for(var c=0;c<G;c++){
+      var src=TEAM_ROSTER_COLS+m.from*G+c, dst=TEAM_ROSTER_COLS+m.to*G+c+1;
+      if(c===iStat){
+        for(var r=0;r<n;r++){
+          if(!forms[r][src]&&String(vals[r][src]).trim()!=="") sh.getRange(TEAM_FIRST_ROW+r,dst).setValue(vals[r][src]);
+        }
+        continue;
+      }
+      var out=[], any=false;
+      for(var r2=0;r2<n;r2++){
+        var v=forms[r2][src] ? forms[r2][src] : vals[r2][src];
+        out.push([v]); if(String(v).trim()!=="") any=true;
+      }
+      if(any) sh.getRange(TEAM_FIRST_ROW,dst,n,1).setValues(out);
+    }
+  });
+}
+
+// Make sure the Results tab has at least `want` game rows. New rows copy the
+// last row (format, dropdowns, checkbox, Check formula) and are numbered on.
+function ensureResultRows(ss, want) {
+  var rs=ss.getSheetByName(RESULTS_SHEET);
+  if(!rs) return 0;
+  var last=rs.getLastRow();
+  if(last<RESULTS_FIRST_ROW) return 0;
+  var nums=rs.getRange(RESULTS_FIRST_ROW,1,last-RESULTS_FIRST_ROW+1,1).getValues();
+  var have=0;
+  nums.forEach(function(v,i){ if(String(v[0]).trim()!=="") have=i+1; });
+  if(!have||have>=want) return 0;
+  var lastRow=RESULTS_FIRST_ROW+have-1, add=want-have;
+  if(rs.getMaxRows()<lastRow+add) rs.insertRowsAfter(rs.getMaxRows(), lastRow+add-rs.getMaxRows());
+  var src=rs.getRange(lastRow,1,1,RESULTS_COLS);
+  for(var i=1;i<=add;i++){
+    var dst=rs.getRange(lastRow+i,1,1,RESULTS_COLS);
+    src.copyTo(dst);
+    rs.getRange(lastRow+i,2,1,8).clearContent();
+    rs.getRange(lastRow+i,9).setValue(false);
+    rs.getRange(lastRow+i,1).setValue(have+i);
+  }
+  return add;
 }
