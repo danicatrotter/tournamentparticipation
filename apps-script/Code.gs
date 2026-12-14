@@ -9,6 +9,12 @@ function doPost(e) {
   output.setMimeType(ContentService.MimeType.JSON);
   try {
     var data = JSON.parse(e.postData.contents);
+    // Self-update first, so it still works if another file is missing or old
+    if(data.action==="updateNow"){
+      var upd=checkForUpdate(false); upd.ok=true;
+      output.setContent(JSON.stringify(upd));
+      return output;
+    }
     checkScriptFiles();
     var result;
     // Existing-sheet tools live in ExistingSheets.gs
