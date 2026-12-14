@@ -9,6 +9,12 @@ function doPost(e) {
   output.setMimeType(ContentService.MimeType.JSON);
   try {
     var data = JSON.parse(e.postData.contents);
+    // Self-update first, so it still works if another file is missing or old
+    if(data.action==="updateNow"){
+      var upd=checkForUpdate(false); upd.ok=true;
+      output.setContent(JSON.stringify(upd));
+      return output;
+    }
     checkScriptFiles();
     var result;
     // Existing-sheet tools live in ExistingSheets.gs
@@ -293,6 +299,9 @@ function createTournamentSheet(data) {
   // Auto-update the ladder when results are entered. If this fails (e.g. the
   // script has not been re-authorised for triggers) the sheet is still created
   // and the "Recalculate ladder" link on the Ladder tab still works.
+  try{ protectTrackerTabs(ss); }
+  catch(e){ Logger.log("Tabs not protected: "+e.message); }
+
   try{ installLadderTrigger(ss); }
   catch(e){ Logger.log("Ladder trigger not installed: "+e.message); }
   updateLadder(ss); // after the trigger, so the Ladder tab shows whether auto-update is on
@@ -448,7 +457,56 @@ function buildTeamSheet(sh,team,games,cols,tournamentName,startDate,division,qld
     applyConditionalFormatting(sh,games,cols,ROSTER_COLS,GAME_COLS,firstRow,numP,division,
       rosterCatchModes(sh,firstRow,numP,division,startDate,qld,womensDiv));
   }
+  protectTeamSheet(sh,games,cols,numP);
   SpreadsheetApp.flush();
+}
+
+// ── Protection (warning only) ─────────────────────────────────────────────────
+// Typing over a formula, a header or the hidden setup shows Google's "you are
+// editing a protected range" warning, which the scorer can still accept (e.g.
+// to type ✅ Verified over a STATUS cell). Entry cells give no warning.
+var PROTECT_NOTE="Tournament tracker: formulas and headers - use the website's Existing Tracker tools to change these";
+
+function warnProtect(sh, unprotected) {
+  if(!sh) return null;
+  var p=null;
+  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(function(x){
+    if(x.getDescription()===PROTECT_NOTE) p=x;
+  });
+  if(!p){
+    var existing=sh.getProtections(SpreadsheetApp.ProtectionType.SHEET);
+    if(existing.length) return null;            // someone's own protection: leave it alone
+    p=sh.protect().setDescription(PROTECT_NOTE);
+  }
+  p.setWarningOnly(true);
+  p.setUnprotectedRanges(unprotected||[]);
+  return p;
+}
+
+// Entry columns of a team tab: [{col, len}] runs of 1-based columns, STATUS left out
+function teamEntryColumns(games, cols, ROSTER_COLS) {
+  var G=cols.length, iStat=colIdx(cols,"STATUS"), runs=[{col:1,len:ROSTER_COLS}];
+  games.forEach(function(g,gi){
+    var base=ROSTER_COLS+gi*G+1;
+    if(iStat<0){ runs.push({col:base,len:G}); return; }
+    if(iStat>0) runs.push({col:base,len:iStat});
+    if(iStat<G-1) runs.push({col:base+iStat+1,len:G-iStat-1});
+  });
+  return runs;
+}
+
+function protectTeamSheet(sh, games, cols, numP) {
+  if(numP<=0) return warnProtect(sh, []);
+  var ranges=teamEntryColumns(games,cols,3).map(function(r){ return sh.getRange(4,r.col,numP,r.len); });
+  return warnProtect(sh, ranges);
+}
+
+// Setup, Results and Ladder tabs. Results entry cells (Day to No Result) stay free.
+function protectTrackerTabs(ss) {
+  warnProtect(ss.getSheetByName(CONFIG_SHEET), []);
+  warnProtect(ss.getSheetByName(LADDER_SHEET), []);
+  var rs=ss.getSheetByName(RESULTS_SHEET);
+  if(rs) warnProtect(rs, [rs.getRange(RESULTS_FIRST_ROW,2,Math.max(1,rs.getMaxRows()-RESULTS_FIRST_ROW+1),8)]);
 }
 
 // ── Team sheet borders (also redrawn when players are added) ─────────────────
@@ -1091,7 +1149,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   blank(row);row++;
 
   heading(row,"HOW TO USE THIS SPREADSHEET");row++;
-  write(row,"Team tabs","Each team has its own tab at the bottom. Click a team name to open their tracker.\nTo rename a team, use Rename Team on the website's Existing Tracker screen. Renaming a tab by hand disconnects it from the Results, Ladder and tracker tools.",false);row++;
+  write(row,"Team tabs","Each team has its own tab at the bottom. Click a team name to open their tracker.\nTo rename a team, use Rename Team on the website's Existing Tracker screen. Renaming a tab by hand disconnects it from the Results, Ladder and tracker tools.\nSTATUS cells, headers and the Ladder show a warning if you edit them: they are calculated. Enter only Start, P, C and DO (and results on the Results tab).",false);row++;
   write(row,"Entering data","After each game enter Start (first pitch to last batter), P (total pitches), C (innings caught), and DO if applicable. Everything else is automatic.\n\nEntry order matters for pitcher/catcher combinations: always enter the role the player performed first. If they pitched first then caught, enter Start before C. If they caught first then pitched, enter C before Start. The system uses entry order to determine eligibility.",false);row++;
   write(row,"Automatic updates","STATUS, colours, and blackouts update instantly as you type. No scripts or triggers — works for anyone who opens the sheet.",false);row++;
   write(row,"Black cells","Black Start, P and STATUS cells mean the player may not pitch in that game; the STATUS cell shows the reason. A black C cell means the player may not catch in that game. Players 18 and over in Women's divisions are never blocked from catching.",false);row++;
@@ -1105,7 +1163,7 @@ function buildInstructionsSheet(sh,division,tournamentName,ladderSystem,qld,wome
   write(row,"Start  (First Pitch to Last Batter)","The pitch NUMBER of the first pitch thrown to the last batter faced. Enter this before P — it is the only value used to determine rest requirements. STATUS calculates automatically once Start is entered.",true);row++;
   write(row,"P  (Total Pitches)","Total pitches thrown in this game including balls, strikes, and fouls.",true);row++;
   write(row,"STATUS  (automatic — do not type here)","Fills automatically. Shows: Nil (no rest needed), rest days, ⛔ Rest or ⛔ No pitching (blacked out), or ⚠️ Review (human review needed).",true);row++;
-  write(row,"⛔ No pitching — Manual Override","If ⛔ No pitching appears incorrectly (e.g. player pitched before catching, confirmed on scorecard), you can clear it manually. Click the STATUS cell, delete its contents, then paste: ✅ Verified\n\nThe cell will show ✅ Verified in bright green. This overrides the formula for that cell only — all other cells are unaffected. Note: only do this after confirming the order of play on the official scorecard.",false);row++;
+  write(row,"⛔ No pitching — Manual Override","If ⛔ No pitching appears incorrectly (e.g. player pitched before catching, confirmed on scorecard), you can clear it manually. Click the STATUS cell, delete its contents, then paste: ✅ Verified\n(Google shows a protected range warning because STATUS holds a formula - click OK to go ahead.)\n\nThe cell will show ✅ Verified in bright green. This overrides the formula for that cell only — all other cells are unaffected. Note: only do this after confirming the order of play on the official scorecard.",false);row++;
   write(row,"C  (Innings Caught)","Number of complete innings caught in this game. Used to enforce pitcher/catcher restrictions.",true);row++;
   blank(row);row++;
 

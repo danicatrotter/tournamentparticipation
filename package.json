@@ -7,7 +7,7 @@
     "build": "vite build",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
-    "test": "node --test apps-script/Ladder.test.js apps-script/StatusRules.test.js apps-script/TeamRename.test.js apps-script/GamesPerDay.test.js"
+    "test": "node --test apps-script/Ladder.test.js apps-script/StatusRules.test.js apps-script/TeamRename.test.js apps-script/GamesPerDay.test.js apps-script/Protection.test.js apps-script/Updater.test.js src/pages/review.test.mjs"
   },
   "dependencies": {
     "react": "^18.2.0",

@@ -101,6 +101,7 @@ function refreshTeamFormatting(sh, team, cfg) {
   var cols=getGameColumns(cfg.division);
   applyConditionalFormatting(sh,buildGameList(team.days||[]),cols,TEAM_ROSTER_COLS,cols.length,TEAM_FIRST_ROW,n,cfg.division,
     rosterCatchModes(sh,TEAM_FIRST_ROW,n,cfg.division,cfg.startDate,!!cfg.qldNorms,cfg.womensDiv||null));
+  protectTeamSheet(sh,buildGameList(team.days||[]),cols,n);
 }
 
 function findTeam(cfg, name) {
@@ -246,6 +247,7 @@ function addLadderToSheet(data) {
       ss.setActiveSheet(ladderSheet);  ss.moveActiveSheet(pos+1);
       ss.setActiveSheet(resultsSheet); ss.moveActiveSheet(pos+2);
     }
+    protectTrackerTabs(ss);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -386,6 +388,7 @@ function setLadderSystemOnSheet(data) {
       instr.getRange(1,1,instr.getMaxRows(),instr.getMaxColumns()).breakApart();
       buildInstructionsSheet(instr,cfg.division,cfg.tournamentName,system,!!cfg.qldNorms,cfg.womensDiv||null);
     }
+    protectTrackerTabs(ss);
     SpreadsheetApp.flush();
     updateLadder(ss);
   } finally {
@@ -438,6 +441,7 @@ function applyDefaultAges(data) {
       updated+=roster.length;
       teamsDone.push(team.name+" ("+roster.length+" players, "+n+" with no DOB)");
     });
+    protectTrackerTabs(ss);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -575,6 +579,7 @@ function setGamesPerDay(data) {
     });
     writeConfig(ss,cfg);
     var added=changed.length ? ensureResultRows(ss, expectedPoolGames(cfg.teams)+2) : 0;
+    protectTrackerTabs(ss);
     if(ss.getSheetByName(LADDER_SHEET)) updateLadder(ss);
     SpreadsheetApp.flush();
     return { changed:changed, resultRowsAdded:added };

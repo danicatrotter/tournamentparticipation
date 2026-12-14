@@ -12,8 +12,11 @@ Google Sheet.
   Goes through the site so it always reaches the current `APPS_SCRIPT_URL`; the
   sheet stores `cfg.siteUrl` and the link redraws itself when the tracker is loaded.
 - `apps-script/Code.gs`: sheet builder (pitch counts, rest days, eligibility
-  STATUS formulas, instructions tab). Deployed by pasting into the Apps Script
-  editor; the repo copy is the source of truth.
+  STATUS formulas, instructions tab). The repo copy is the source of truth.
+- `apps-script/Updater.gs`: the Apps Script project updates itself from GitHub
+  main (hourly, or POST `{action:"updateNow"}` to the web app after a merge) and
+  redeploys the same web app. No pasting. `appsscript.json` (permissions) is the
+  only file still pasted by hand, and only when it changes. See `docs/auto-update.md`.
 - `apps-script/Ladder.gs`: Results tab, Ladder tab, both ladder rule sets,
   finals seeding, edit trigger. Ranking core is pure JS, tested by `npm test`.
 - `apps-script/ExistingSheets.gs`: tools for already-created sheets (list teams,
@@ -24,6 +27,12 @@ Google Sheet.
   entry to its day and game (tested in `GamesPerDay.test.js`).
 - `src/pages/existing.jsx`: "Existing Tracker" screen; `src/pages/shared.js`:
   shared styles and helpers.
+- `src/pages/review.mjs`: the review step shown before a tracker is created
+  (summary + likely set-up mistakes, e.g. an odd number of team-games on a day).
+  Tested by `src/pages/review.test.mjs`.
+- Protection: every team tab, Results, Ladder and the setup tab get one
+  warning-only sheet protection (`warnProtect`, `PROTECT_NOTE`); entry cells are
+  left free. Rebuilt by every tool that changes a tab (`Protection.test.js`).
 
 ## Ladder rule sets (chosen per tournament, `cfg.ladderSystem`)
 
