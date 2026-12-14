@@ -2,7 +2,7 @@
 // Self-updater: keeps this Apps Script project in step with GitHub, so the
 // code never has to be pasted in by hand again.
 //
-//   checkForUpdate - if GitHub main has a new commit: copy every .gs file from
+//   checkForUpdate - if the code on GitHub main has changed: copy every .gs file from
 //                    apps-script/ into this project, save a new version, and
 //                    point the web app deployment at it (same /exec address)
 //   Runs every hour (time trigger) and from doPost {action:"updateNow"}.
@@ -20,7 +20,7 @@
 var UPDATE_REPO   = "danicatrotter/tournamentparticipation";
 var UPDATE_BRANCH = "main";
 var UPDATE_DIR    = "apps-script";
-var UPDATE_SHA_KEY= "deployedSha";
+var UPDATE_SHA_KEY= "deployedHash";   // fingerprint of the installed GitHub code
 
 // Run once from the Apps Script editor: allows access, installs the hourly
 // check and installs the current GitHub code straight away.
@@ -34,11 +34,25 @@ function setupAutoUpdate() {
   return r;
 }
 
-function githubJson(path) {
-  var res=UrlFetchApp.fetch("https://api.github.com/repos/"+UPDATE_REPO+path,
-    { headers:{ Accept:"application/vnd.github+json" }, muteHttpExceptions:true });
-  if(res.getResponseCode()!==200) throw new Error("GitHub "+path+" returned "+res.getResponseCode());
-  return JSON.parse(res.getContentText());
+// Every file in apps-script/ at the latest commit on main, from one zip download
+// (codeload.github.com: no API rate limit, and all files come from the same commit).
+// Returns { gs:[{name, source}], manifest: text or null, hash }
+function githubSnapshot() {
+  var url="https://codeload.github.com/"+UPDATE_REPO+"/zip/refs/heads/"+UPDATE_BRANCH;
+  var res=UrlFetchApp.fetch(url,{ muteHttpExceptions:true });
+  if(res.getResponseCode()!==200) throw new Error("Downloading the code from GitHub returned "+res.getResponseCode()+". Try again in a few minutes.");
+  var gs=[], manifest=null;
+  Utilities.unzip(res.getBlob().setContentType("application/zip")).forEach(function(b){
+    var m=String(b.getName()).match(/^[^\/]+\/apps-script\/([^\/]+)$/);
+    if(!m) return;
+    if(/\.gs$/.test(m[1])) gs.push({ name:m[1], source:b.getDataAsString() });
+    else if(m[1]==="appsscript.json") manifest=b.getDataAsString();
+  });
+  gs.sort(function(a,b){ return a.name<b.name ? -1 : 1; });
+  var all=gs.map(function(f){ return f.name+"\n"+f.source; }).join("\n")+"\n"+(manifest||"");
+  var hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, all, Utilities.Charset.UTF_8)
+    .map(function(x){ return ((x+256)%256).toString(16); }).map(function(h){ return h.length<2 ? "0"+h : h; }).join("");
+  return { gs:gs, manifest:manifest, hash:hash };
 }
 
 function scriptApi(method, path, body) {
@@ -89,19 +103,8 @@ function checkForUpdate(force) {
   if(!lock.tryLock(1000)) return { updated:false, reason:"An update is already running." };
   try {
     var props=PropertiesService.getScriptProperties();
-    var sha=githubJson("/commits/"+UPDATE_BRANCH).sha;
+    var snap=githubSnapshot(), sha=snap.hash, gs=snap.gs, manifestText=snap.manifest;
     if(!force&&props.getProperty(UPDATE_SHA_KEY)===sha) return { updated:false, sha:sha.slice(0,7), reason:"Already up to date." };
-
-    var listing=githubJson("/contents/"+UPDATE_DIR+"?ref="+sha);
-    var gs=[], manifestText=null;
-    listing.forEach(function(item){
-      if(item.type!=="file") return;
-      var isGs=/\.gs$/.test(item.name), isManifest=item.name==="appsscript.json";
-      if(!isGs&&!isManifest) return;
-      var res=UrlFetchApp.fetch("https://raw.githubusercontent.com/"+UPDATE_REPO+"/"+sha+"/"+UPDATE_DIR+"/"+item.name);
-      if(isGs) gs.push({ name:item.name, source:res.getContentText() });
-      else manifestText=res.getContentText();
-    });
 
     var current=scriptApi("get","/content").files||[];
     var files=planProjectFiles(gs, current, manifestText);
