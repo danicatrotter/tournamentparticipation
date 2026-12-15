@@ -1,4 +1,4 @@
-// Tournament Tracker - all Apps Script code in one file (build 913f3ecb)
+// Tournament Tracker - all Apps Script code in one file (build f06b65f9)
 // GENERATED from apps-script/Code.gs, Ladder.gs, ExistingSheets.gs by `npm run bundle`. Do not edit here.
 // The Apps Script project runs this automatically through apps-script/loader/Code.gs.
 // It also works pasted as-is: over Code.gs, as the only script file, then Deploy > New version.
@@ -164,6 +164,12 @@ function restDaysLabel(daysFormula) {
 //   LL/IL/JL/SL: BQ follows Little League rules, so nothing changes.
 function isQldWomens(division, qld) {
   return !!qld && (division==="AWC"||division==="AYWC");
+}
+
+// Most pitches allowed in a day for a tier table (BA 17.2, BQ 35.1)
+function dailyPitchLimit(tiers) {
+  if(tiers===BQ_OPEN_TIERS) return 120;
+  return tiers[3].max===80 ? 105 : 95;
 }
 
 // BQ Women's Open pitching table (players 17 and over)
@@ -748,6 +754,14 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
       // BA 17.5 / BQ 35.9: the 3rd consecutive day may only be a Short
       if(mode!=="ll"&&thirdDay) flagParts.push("AND("+thirdDay+","+stRef+">"+tiers[0].max+")");
 
+      // BA 17.1.2 / BQ 35.4: at the daily limit the pitcher only finishes the
+      // batter, so the first pitch to the last batter cannot be past the limit
+      if(mode!=="ll") flagParts.push(stRef+">"+dailyPitchLimit(tiers));
+
+      // Rest is worked out from Start, so P past a Short with no Start (or a
+      // Start bigger than P) would show the wrong rest
+      if(pRef) flagParts.push("AND("+pRef+">"+tiers[0].max+",ISBLANK("+stRef+"))", "AND("+pRef+">0,"+stRef+">"+pRef+")");
+
       if(noPitchCatch&&cRef){
         // BA 18.1: pitched and caught on the same day
         var dayCatchRefs=[];
@@ -788,6 +802,14 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
       // = do not pitch this player. Start entered first = pitched first.
       var catcherIneligPart=(mode!=="strict"&&!noCatchRules&&cRef&&stRef)
         ? "AND("+stRef+"<=0,"+cRef+">=4)" : null;
+      // BQ 36.1: four or more innings caught in a DAY (games 1 and 2 together)
+      if(bq36&&cRef&&stRef&&gameNum===2){
+        var g1c=null;
+        gameInfo.forEach(function(prev){
+          if(prev.g.dayIdx===dayIdx&&prev.g.gameNum===1&&prev.cLetter) g1c=prev.cLetter+R;
+        });
+        if(g1c) catcherIneligPart="AND("+stRef+"<=0,("+g1c+"+"+cRef+")>=4)";
+      }
 
       // Priority (innermost → outermost = lowest → highest):
       //   normal → same-day ⛔ → ⛔ Rest → ⚠️ Review
@@ -803,6 +825,16 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
         if(noCatchParts.length) restLabel='IF('+anyOf(noCatchParts)+',"⛔ Rest, no catching",'+restLabel+')';
         if(maxCond) restLabel='IF('+maxCond+',"⛔ Rest, DH/PH/PR only",'+restLabel+')';
         formula='IF('+anyOf(blackoutParts)+','+restLabel+','+formula+')';
+      }
+
+      // Entered on a ⛔ day (Australian divisions): pitched while STATUS says no
+      // pitching, or caught while it says no catching / DH/PH/PR only
+      if(mode!=="ll"&&formula!==normalStatus){
+        var stopParts=blackoutParts.slice();
+        if(g2blockPart) stopParts.push(g2blockPart);
+        if(catcherIneligPart) stopParts.push(catcherIneligPart);
+        flagParts.push("AND("+pitchedHere+","+anyOf(stopParts)+")");
+        if(cRef) flagParts.push("AND("+cRef+'<>"",REGEXMATCH('+formula+',"catch|DH/"))');
       }
 
       if(flagParts.length>0)
