@@ -45,12 +45,13 @@ pitching tables and the BQ ladder are the same for both. The run limit is in the
 - Three consecutive days (35.9, all ages): the 3rd consecutive day may only be a Short. STATUS shows "Short only" on that day and ⚠️ Review if Start goes past 30.
   The 4th day is rest from pitching AND catching: "⛔ Rest, no catching", C cell black.
 - Day after a Moderate, Substantial or Major (35.9, all ages): no catching. "⛔ Rest, no catching", C cell black.
+  The rest starts straight away (ruling, Dec 2026): game 2 the same day is "⛔ No pitch or catch", and the same after a Short on the 3rd consecutive day.
 - Maximum (35.10, all ages): DH/PH/PR only for one day's rest, starting with game 2 the same day ("⛔ DH/PH/PR only") and the next day ("⛔ Rest, DH/PH/PR only"). C cell black.
 - Pitcher/catcher (36, under 18 only): 4+ innings caught in the day (games 1 and 2 added together) means no pitching that day; more than a Short assignment means no catching that day.
   The tracker shows ⛔ No pitching after 4+ innings caught, blacks out that day's C cells once a game's Start reaches 31, and flags catching after that as ⚠️ Review.
   Under 18s with a Substantial or more (46+) in game 1 are DH/PH/PR only in game 2 (BA 17.2.2).
 - Players 18+ (and players with no DOB, treated as 18+): no same-day pitcher/catcher rule, matching BA Technical Norms V4.1 18.1 ("Exception - any player 18 or over at AWC").
-  The BQ 35.9 / 35.10 next-day rest from catching still applies to them.
+  The BQ 35.9 / 35.10 rest from catching still applies to them, from game 2 the same day.
 - ⛔ No pitching (formerly "⛔ Ineligible") only stops pitching in that game; catching is shown by the C cell.
 - Not automated (instructions only): rest carrying into the next BQ tournament.
 - Every rule above has a regression test in `apps-script/StatusRules.test.js` (run by `npm test`).

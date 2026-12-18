@@ -172,6 +172,8 @@ function getPlayerTiers(division, age, qld, divisionTiers) {
   if(qld&&division==="AWC"&&age>=17) return BQ_OPEN_TIERS;
   // BA 17.2: AWC under 18 uses the U18 AYC table; 15 and under keep their own (17.1.4)
   if(!qld&&division==="AWC"&&age>=16&&age<18) return getDivisionTiers("AYC U18");
+  // AYC: the table goes by the player's age, whatever the division (BA 17.1.4)
+  if(division==="AYC U18"||division==="AYC U16") return getDivisionTiers(age>=16 ? "AYC U18" : "AYC U16");
   return divisionTiers;
 }
 
@@ -721,15 +723,20 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
             // LL/IL and Australian divisions: one outing per day (BA 17.6, BQ 35.12)
             g2blockPart=g1pitched;
           }
+          // QLD (BQ 35.9): rest from catching starts straight away, so game 2
+          // the same day is no catching after a Moderate or more in game 1, or
+          // after the 3rd consecutive day's Short (ruling: rest starts at once)
+          var bqNoCatch='OR('+g1st+">="+(tiers[0].max+1)+(thirdDay ? ',AND('+thirdDay+','+g1pitched+')' : '')+')';
           if(mode==="strict"||mode==="bq36"){
             // BA 17.2.2: Substantial or more in game 1 = DH/PH/PR only in game 2
             var subst=g1st+">="+(tiers[1].max+1);
-            var pitchLabel=(mode==="strict") ? '"⛔ No pitch or catch"' : '"'+NO_PITCHING+'"';
+            var pitchLabel=(mode==="strict") ? '"⛔ No pitch or catch"'
+              : 'IF('+bqNoCatch+',"⛔ No pitch or catch","'+NO_PITCHING+'")';
             g2Formula='IF('+subst+',"⛔ DH/PH/PR only",IF('+g1pitched+','+pitchLabel+',"'+NO_PITCHING+'"))';
           } else if(mode==="adultbq"){
             // BQ 35.10: a Maximum = 1 day's rest before any play except DH/PH/PR,
             // which starts with game 2 the same day
-            g2Formula='IF('+g1st+">="+(tiers[3].max+1)+',"⛔ DH/PH/PR only","'+NO_PITCHING+'")';
+            g2Formula='IF('+g1st+">="+(tiers[3].max+1)+',"⛔ DH/PH/PR only",IF('+bqNoCatch+',"⛔ No pitch or catch","'+NO_PITCHING+'"))';
           }
         }
         // Catcher-to-pitcher block in game 2
@@ -1076,8 +1083,8 @@ function getDivisionInstructions(division, qld, womensDiv) {
     consecutiveRule=BA_CONSEC;
     specialRules="No Defensive Outs (DO) requirement (Technical Norms 16.1).\nA player once removed from pitching may not pitch again in the same game.";
   } else if(isAYC18){
-    pitchLimits="All players (actual age under 18 at tournament start): 105 pitches per day maximum.";
-    restTiers="Short (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-80 pitches) — 3 calendar days rest\nMaximum (81+ pitches) — 4 calendar days rest\n\nRest is calculated from the first pitch thrown to the final batter faced (Start value).";
+    pitchLimits="Players 16-17 at tournament start: 105 pitches per day maximum.\nPlayers 15 and under: 95 pitches per day maximum (their own age table, Technical Norms 17.1.4).";
+    restTiers="Players 16-17:\nShort (1-30 pitches) - 0 days rest\nModerate (31-45 pitches) - 1 calendar day rest\nSubstantial (46-60 pitches) - 2 calendar days rest\nMajor (61-80 pitches) - 3 calendar days rest\nMaximum (81+ pitches) - 4 calendar days rest\n\nPlayers 15 and under: Major 61-75, Maximum 76+.\n\nRest is calculated from the first pitch thrown to the final batter faced (Start value).";
     twoGameRule=BA_TWO_GAME;
     catchingRules=BA_CATCHING;
     consecutiveRule=BA_CONSEC;
@@ -1097,7 +1104,7 @@ function getDivisionInstructions(division, qld, womensDiv) {
     pitchLimits="BQ Women's Technical Norms (Nov 2025) 35.1:\nPlayers 13-16: 95 pitches per day maximum.\nPlayers 17 and over (Open): 120 pitches per day maximum.\nPitch limits follow the player's age, whatever tournament they are in.";
     restTiers="Players 13-16:\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-75 pitches) — 3 calendar days rest\nMaximum (76+ pitches) — 4 calendar days rest\n\nPlayers 17 and over (Open):\nShort (1-30 pitches) — 0 days rest\nModerate (31-45 pitches) — 1 calendar day rest\nSubstantial (46-60 pitches) — 2 calendar days rest\nMajor (61-80 pitches) — 3 calendar days rest\nMaximum (81-105 pitches) — 4 calendar days rest\n106+ pitches — 5 calendar days rest\n\nModerate, Substantial and Major also need 1 day's rest from catching. Maximum needs 1 day's rest from any defensive role (DH, pinch hitter or pinch runner only).\nRest carries over to the next BQ tournament (e.g. Women's into Youth Women's).";
     twoGameRule="A player once removed as a pitcher may not pitch again in the same day (BQ 35.12).\nOnce pitches are recorded in Game 1, Game 2 pitch cells are blacked out.\nUnder 18s with a Substantial or more (46+) in Game 1 may only be DH, pinch hitter or pinch runner in Game 2 (Technical Norms 17.2.2).\nA Maximum (any age): DH, pinch hitter or pinch runner only for the rest of that day and the next day - STATUS shows ⛔ DH/PH/PR only in Game 2 and ⛔ Rest, DH/PH/PR only the next day, and the C cell turns black (BQ 35.10).\nThe day after a Moderate, Substantial or Major (any age): no catching - STATUS shows ⛔ Rest, no catching and the C cell turns black (BQ 35.9).";
-    catchingRules="Under 18 only (BQ 36): a player who catches 4 or more innings may not pitch that day, and a pitcher who goes past a Short assignment (31+ pitches) may not catch that day.\nUnder 18s: catching 4+ innings shows ⛔ No pitching for the rest of the day; once a game's Start reaches 31, the C cells for that day turn black and any catching shows ⚠️ Review.\nPlayers 18 and over (and players with no date of birth): no pitcher/catcher restriction - their C cells are never blacked out.";
+    catchingRules="Under 18 only (BQ 36): a player who catches 4 or more innings may not pitch that day, and a pitcher who goes past a Short assignment (31+ pitches) may not catch that day.\nUnder 18s: catching 4+ innings shows ⛔ No pitching for the rest of the day; once a game's Start reaches 31, the C cells for that day turn black and any catching shows ⚠️ Review.\nPlayers 18 and over (and players with no date of birth): may catch after pitching, except where BQ 35.9 rest applies.\nSame day, all ages: after a Moderate or more (31+) in game 1, or a Short on the 3rd consecutive day, the rest from catching starts straight away - game 2 shows ⛔ No pitch or catch and the C cell turns black.";
     consecutiveRule="Three consecutive days (BQ 35.9, all ages): a player may pitch on a 3rd consecutive day, but only a Short assignment (1-30 pitches). The tracker shows Short only on that day and ⚠️ Review if the Start goes past 30.\nAfter pitching on three consecutive days, the 4th day is rest from pitching AND catching: STATUS shows ⛔ Rest, no catching and the C cell turns black.";
     specialRules=(womensDiv===2
       ? "Division 2 (BQ Women's 12.1.2): players must be 14 before the tournament starts.\n6 innings or 1 hr 45 min, whichever comes first (23.2). A new inning does not start with under 5 minutes left.\nRun limit: max 6 runs per inning for the first 3 innings (24.1). A ground-rule double or over-the-fence home run that drives in more than 6 counts all its runs, then the side is out."

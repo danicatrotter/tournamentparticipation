@@ -230,7 +230,7 @@ test("QLD Women's adult: Maximum in game 1 = DH/PH/PR only in game 2 and the nex
   assert.equal(t.status(2, 1), "⛔ Rest, DH/PH/PR only");
   assert.equal(t.status(2, 2), "⛔ Rest, DH/PH/PR only");
   assert.ok(t.cBlocked(2, 2));
-  assert.equal(team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).pitch(1, 1, 80).status(1, 2), "⛔ No pitching", "Major: may still field");
+  assert.equal(team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).pitch(1, 1, 80).status(1, 2), "⛔ No pitch or catch", "Major: may still field, not catch");
 });
 test("QLD Women's adult: catching 5 innings does not stop pitching (BQ 36 is under 18 only)", () => {
   const t = team({ ...QLD_ADULT, gamesPerDay: [2, 1] }).catch_(1, 1, 5);
@@ -369,6 +369,45 @@ test("STATUS formulas stay well inside Google's length limit", () => {
     const n = team({ ...cfg, gamesPerDay: [2, 2, 2, 2, 2, 2, 2] }).longest();
     assert.ok(n < 25000, cfg.division + ": " + n);
   }
+});
+
+// ── Ruling (Dec 2026): BQ 35.9 rest from catching starts straight away ──────
+// "One (1) day rest from catching" after a Moderate or more, and "one (1) day's
+// rest ... from pitching and catching" after three Shorts on consecutive days,
+// both start with game 2 the same day.
+for (const [name, cfg] of [["QLD Women's adult", QLD_ADULT], ["QLD Women's junior", QLD_JUNIOR]]) {
+  test(`${name}: Moderate in game 1 = no catching in game 2 (BQ 35.9, starts straight away)`, () => {
+    const t = team({ ...cfg, gamesPerDay: [2, 1] }).pitch(1, 1, 31);
+    assert.equal(t.status(1, 2), "⛔ No pitch or catch");
+    assert.ok(t.cBlocked(1, 2));
+    t.catch_(1, 2, 3);
+    assert.equal(t.status(1, 2), "⚠️ Review");
+  });
+  test(`${name}: Short in game 1 (not a 3rd day) = may catch in game 2`, () => {
+    const t = team({ ...cfg, gamesPerDay: [2, 1] }).pitch(1, 1, 30);
+    assert.equal(t.status(1, 2), "⛔ No pitching");
+    assert.ok(!t.cBlocked(1, 2));
+  });
+  test(`${name}: Short on the 3rd consecutive day in game 1 = no catching in game 2 (BQ 35.9)`, () => {
+    const t = team({ ...cfg, gamesPerDay: [1, 1, 2, 1] }).pitch(1, 1, 20).pitch(2, 1, 25);
+    assert.equal(t.status(3, 1), "Short only");
+    assert.ok(!t.cBlocked(3, 2), "not blocked before she pitches");
+    t.pitch(3, 1, 15);
+    assert.equal(t.status(3, 2), "⛔ No pitch or catch");
+    assert.ok(t.cBlocked(3, 2));
+    assert.equal(t.status(4), "⛔ Rest, no catching", "and the 4th day");
+  });
+}
+
+// ── Ruling (Dec 2026): AYC tables go by the player's age (BA 17.1.4) ─────────
+test("AYC U18: a 15-year-old uses the 95 table (Maximum 76+, limit 95)", () => {
+  const young = { division: "AYC U18", dob: "2011-06-01" };      // 15
+  assert.equal(team(young).pitch(1, 1, 78).status(1), "4 Days");
+  assert.equal(team(young).pitch(1, 1, 96, 98).status(1), "⚠️ Review");
+  assert.equal(team(AYC18).pitch(1, 1, 78).status(1), "3 Days", "17-year-old: Major 61-80");
+});
+test("AYC U16: a 16-year-old uses the 105 table", () => {
+  assert.equal(team({ division: "AYC U16", dob: "2010-06-01" }).pitch(1, 1, 78).status(1), "3 Days");
 });
 
 test("Instructions build for every division", () => {
