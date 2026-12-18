@@ -1,4 +1,4 @@
-// Tournament Tracker - all Apps Script code in one file (build 69c5c603)
+// Tournament Tracker - all Apps Script code in one file (build e3a4ce34)
 // GENERATED from apps-script/Code.gs, Ladder.gs, ExistingSheets.gs by `npm run bundle`. Do not edit here.
 // The Apps Script project runs this automatically through apps-script/loader/Code.gs.
 // It also works pasted as-is: over Code.gs, as the only script file, then Deploy > New version.
@@ -791,6 +791,45 @@ function applyStatusFormulas(sh,players,games,cols,division,startDate,divisionTi
         });
         if(shortParts.length)
           flagParts.push("AND("+anyOf(shortParts)+","+cRef+'<>"")');
+      }
+
+      // Pitched and caught in the SAME game. The sheet does not record which came
+      // first, so flag every combination that is a breach in at least one order:
+      //   ll (42.1.2, 42.1.3, 42.1.5): 4+ innings caught (no pitching after it) or
+      //       41+ pitches (no catching after it). Under 4 innings and under 41 is fine.
+      //   bq36 (BQ 36.1): 4+ innings caught today, counting this game, with a pitch
+      //       here (Start 31+ with catching is already flagged by BQ 36.2 above)
+      //   adultbq (BQ 35.9 / 35.10, ruling: rest starts straight away): a Moderate
+      //       or more, then catching in the same game
+      if(cRef&&stRef){
+        var caughtHere=cRef+">0";
+        if(mode==="ll"){
+          flagParts.push("AND("+pitchedHere+","+caughtHere+",OR("+cRef+">=4,"+stRef+">=41))");
+        } else if(bq36){
+          var dayC=[cRef];
+          gameInfo.forEach(function(other){
+            if(other.g.dayIdx===dayIdx&&other.g.gameNum<gameNum&&other.cLetter) dayC.push(other.cLetter+R);
+          });
+          flagParts.push("AND("+pitchedHere+","+caughtHere+",("+dayC.join("+")+")>=4)");
+        } else if(mode==="adultbq"){
+          flagParts.push("AND("+caughtHere+","+stRef+">="+(tiers[0].max+1)+")");
+        }
+      }
+
+      // Little League: catching in game 2 after game 1 ruled it out for the day
+      //   42.1.5: 41+ pitches in game 1
+      //   42.1.3: caught in game 1 and pitched 21+ (15-16 year olds: 31+) in game 1
+      if(mode==="ll"&&gameNum===2&&cRef){
+        var g1ll=null;
+        gameInfo.forEach(function(prev){
+          if(prev.g.dayIdx===dayIdx&&prev.g.gameNum===1) g1ll=prev;
+        });
+        if(g1ll&&g1ll.startLetter){
+          var g1s=g1ll.startLetter+R;
+          var noReturn=[g1s+">=41"];
+          if(g1ll.cLetter) noReturn.push("AND("+g1ll.cLetter+R+">0,"+g1s+">="+(age>=15?31:21)+")");
+          flagParts.push("AND("+cRef+">0,"+anyOf(noReturn)+")");
+        }
       }
 
       if(mode==="ll"&&gameNum===2){

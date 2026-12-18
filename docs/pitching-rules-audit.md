@@ -87,4 +87,24 @@ Every test named below is in `apps-script/StatusRules.test.js`.
 Still not covered: the BQ Youth norms (AYWC, QLD) pitching section was not available for this
 audit, so AYWC follows BA.
 
-Little League divisions (LL, IL, JL, SL) are outside this audit.
+Little League divisions (LL, IL, JL, SL) are outside this audit, apart from the
+same-game check below.
+
+## Pitched and caught in the same game (December 2026)
+
+The sheet has one Start/P and one C per game, so it cannot tell which came first. STATUS shows
+⚠️ Review whenever at least one order would be a breach, so the scorer checks the scorebook:
+
+| Mode | Flagged when, in one game | Rule |
+|---|---|---|
+| LL / IL / JL / SL | pitched and caught 4+ innings, or Start 41+ and caught | BQ Youth 42.1.2, 42.1.5 (LLI TR 4) |
+| LL / IL / JL / SL, game 2 | caught after Start 41+ in game 1, or after catching then Start 21+ (31+ at 15-16) in game 1 | 42.1.5, 42.1.3 |
+| QLD Women's under 18 | pitched and caught, with 4+ innings caught across the day | BQ 36.1 (Start 31+ with catching was already flagged, 36.2) |
+| QLD Women's 18+ | Start 31+ and caught | BQ 35.9 / 35.10, ruling 1 above |
+| AYC, AYWC, non-QLD AWC under 18 | pitched and caught (unchanged) | BA 18.1 |
+| Non-QLD AWC 18+ | never | BA 18.1 exception |
+
+Under 4 innings and under 41 pitches in one LL game is not flagged: it is a breach only if the
+player went back to catcher after 21+ pitches, which the counts cannot show. Found in the LL
+Girls export: Lara Masuda (BNE NTH LL, Wednesday game 2, Start 62 and 5.1 innings caught) now
+shows ⚠️ Review; Millie Ham (Start 37, 2 innings) does not.

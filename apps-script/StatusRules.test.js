@@ -324,9 +324,10 @@ test("QLD Women's junior: 2 + 1 innings caught = may still pitch (BQ 36.1)", () 
   const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).catch_(1, 1, 2).catch_(1, 2, 1);
   assert.equal(t.status(1, 2), "");
 });
-test("QLD Women's junior: pitched game 2 first, then caught (Start entered first) is fine (BQ 36.1)", () => {
+test("QLD Women's junior: pitch and 2 + 2 innings caught in game 2 = check the order (BQ 36.1)", () => {
+  // Fine only if she pitched before the 4th inning caught; the sheet cannot tell
   const t = team({ ...QLD_JUNIOR, gamesPerDay: [2, 1] }).catch_(1, 1, 2).pitch(1, 2, 20).catch_(1, 2, 2);
-  assert.equal(t.status(1, 2), "Nil");
+  assert.equal(t.status(1, 2), "⚠️ Review");
 });
 
 // ── Entries on a ⛔ day are flagged (BA 17.11.1 / BQ 35.14.1: using a player
@@ -398,6 +399,47 @@ for (const [name, cfg] of [["QLD Women's adult", QLD_ADULT], ["QLD Women's junio
     assert.equal(t.status(4), "⛔ Rest, no catching", "and the 4th day");
   });
 }
+
+// ── Pitched and caught in the same game (order not recorded) ────────────────
+// Flagged when at least one order would be a breach, so the scorer checks the book.
+const LL9 = { division: "LL", dob: "2017-06-01" };
+test("Little League: 4+ innings caught and pitched in the same game is flagged (42.1.2)", () => {
+  assert.equal(team(LL9).pitch(1, 1, 15).catch_(1, 1, 4).status(1), "⚠️ Review");
+});
+test("Little League: 41+ pitches and caught in the same game is flagged (42.1.5, live case 62 + 5.1)", () => {
+  assert.equal(team(LL9).pitch(1, 1, 41, 44).catch_(1, 1, 1).status(1), "⚠️ Review");
+  assert.equal(team(LL9).pitch(1, 1, 62, 67).catch_(1, 1, 5.1).status(1), "⚠️ Review");
+});
+test("Little League: under 4 innings caught and under 41 pitches in one game is fine (live case 37 + 2)", () => {
+  assert.equal(team(LL9).pitch(1, 1, 37, 41).catch_(1, 1, 2).status(1), "2 Days");
+  assert.equal(team(LL9).pitch(1, 1, 40, 46).catch_(1, 1, 3).status(1), "2 Days", "P past 40 finishing the batter is fine");
+});
+test("Little League: catching in game 2 after 41+ in game 1 is flagged (42.1.5)", () => {
+  const t = team({ ...LL9, gamesPerDay: [2, 1] }).pitch(1, 1, 45).catch_(1, 2, 2);
+  assert.equal(t.status(1, 2), "⚠️ Review");
+  assert.notEqual(team({ ...LL9, gamesPerDay: [2, 1] }).pitch(1, 1, 30).catch_(1, 2, 2).status(1, 2), "⚠️ Review");
+});
+test("Little League: caught, then pitched 21+ in game 1, then caught game 2 is flagged (42.1.3)", () => {
+  const t = team({ ...LL9, gamesPerDay: [2, 1] }).catch_(1, 1, 2).pitch(1, 1, 21).catch_(1, 2, 1);
+  assert.equal(t.status(1, 2), "⚠️ Review");
+  assert.notEqual(team({ ...LL9, gamesPerDay: [2, 1] }).catch_(1, 1, 2).pitch(1, 1, 20).catch_(1, 2, 1).status(1, 2), "⚠️ Review");
+});
+test("Senior League 15-16: the catcher-to-pitcher limit is 31, not 21 (42.1.3)", () => {
+  const sl = { division: "SL", dob: "2010-06-01", gamesPerDay: [2, 1] };   // 16
+  assert.notEqual(team(sl).catch_(1, 1, 2).pitch(1, 1, 30).catch_(1, 2, 1).status(1, 2), "⚠️ Review");
+  assert.equal(team(sl).catch_(1, 1, 2).pitch(1, 1, 31).catch_(1, 2, 1).status(1, 2), "⚠️ Review");
+});
+test("QLD Women's junior: 4+ innings caught today and a pitch in the same game is flagged (BQ 36.1)", () => {
+  assert.equal(team(QLD_JUNIOR).pitch(1, 1, 20).catch_(1, 1, 4).status(1), "⚠️ Review");
+  assert.equal(team(QLD_JUNIOR).pitch(1, 1, 20).catch_(1, 1, 3).status(1), "Nil", "Short + 3 innings is fine");
+});
+test("QLD Women's adult: Moderate or more and caught in the same game is flagged (BQ 35.9 ruling)", () => {
+  assert.equal(team(QLD_ADULT).pitch(1, 1, 31).catch_(1, 1, 2).status(1), "⚠️ Review");
+  assert.equal(team(QLD_ADULT).pitch(1, 1, 30).catch_(1, 1, 5).status(1), "Nil", "Short: may catch");
+});
+test("Non-QLD Women's 18+: pitching and catching in one game is never flagged", () => {
+  assert.equal(team({ division: "AWC" }).pitch(1, 1, 90).catch_(1, 1, 5).status(1), "");
+});
 
 // ── Ruling (Dec 2026): AYC tables go by the player's age (BA 17.1.4) ─────────
 test("AYC U18: a 15-year-old uses the 95 table (Maximum 76+, limit 95)", () => {

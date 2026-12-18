@@ -102,7 +102,9 @@ Finals brackets: https://www.littleleague.org/downloads/double-elimination-tourn
 - ⚠️ Review when Start is past the daily limit (95 / 105 / 120 Open; BA 17.1.2, BQ 35.4),
   when P is past a Short with no Start, or Start > P. BQ 36.1 counts innings caught across
   the whole day. Pitches on a ⛔ day, or catching while STATUS says no catching / DH/PH/PR
-  only, are ⚠️ Review (BA 17.11.1, BQ 35.14.1). Clause-by-clause audit and rulings: `docs/pitching-rules-audit.md`.
+  only, are ⚠️ Review (BA 17.11.1, BQ 35.14.1).
+- Pitched and caught in the same game: ⚠️ Review when either order would be a breach (LL 4+
+  innings or 41+; QLD under 18 4+ innings in the day; QLD 18+ Start 31+; BA 18.1 any). Clause-by-clause audit and rulings: `docs/pitching-rules-audit.md`.
 - Any change to these rules needs a matching test in `StatusRules.test.js`.
 
 ## Conventions
