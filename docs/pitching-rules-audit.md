@@ -20,7 +20,7 @@ Every test named below is in `apps-script/StatusRules.test.js`.
 | Clause | Wording | Tracker | Test |
 |---|---|---|---|
 | 17.1.2 | "A pitcher reaching his/her daily limit of pitches for a Maximum assignment is to be removed from the game once he/she has completed the batter" | **Fixed in this audit.** ⚠️ Review when Start (first pitch to last batter) is past the daily limit. P may go past it while finishing that batter. | "Start at the daily limit ... past it is flagged" |
-| 17.1.4 | "Should any pitcher play out of their age group, the pitch limits and rest requirements relevant to that pitchers age must be adhered to" | AWC: 15 and under use the 95 table, 16-17 use the 105 table. **Not done for AYC U18** (see Questions). | "Non-QLD Women's 16-17: U18 table" |
+| 17.1.4 | "Should any pitcher play out of their age group, the pitch limits and rest requirements relevant to that pitchers age must be adhered to" | AWC, AYC U16 and AYC U18: 15 and under use the 95 table, 16-17 the 105 table (ruling 3). | "Non-QLD Women's 16-17: U18 table" |
 | 17.1.5, 17.1.6 | Balks count; a "no pitch" does not | Scorer's count. Nothing to calculate. | - |
 | 17.2 | U16 AYC / AYWC: max 95, 1-30 / 31-45 / 46-60 / 61-75 / 76+. U18 AYC / AWC (if U18): max 105, 1-30 / 31-45 / 46-60 / 61-80 / 81+. 0-4 days rest. | Tables match. Rest counted in calendar days from Start. | "AYC U18: Major", "Maximum (81+)", "AYC U16: Maximum is 76+" |
 | 17.2.1 | "Any player pitching a Maximum assignment will be required to complete one day's rest before any playing participation except as a designated hitter or for pinch hitting and pinch running" | Next day "⛔ Rest, DH/PH/PR only", C black. Game 2 the same day is covered by 17.2.2. | "AYC U18: Maximum (81+) = 4 days rest, next day DH/PH/PR only" |
@@ -73,21 +73,18 @@ Every test named below is in `apps-script/StatusRules.test.js`.
 - **Maree Ferguson, Brisbane West Wolves (Div 2):** Start 36 (Moderate) in Friday game 1, then
   3 innings caught in Friday game 2. This is the case in question 1 below.
 
-## Questions still open (behaviour unchanged until answered)
+## Rulings (December 2026)
 
-1. **QLD 18+, Moderate or more in game 1: can she catch in game 2 the same day?**
-   35.9 gives "One (1) day rest from catching". Under the principle "rest starts straight away
-   unless specifically allowed", she could not. Against that, BQ 36.2 (the same-day catching
-   ban) is "under 18 only", and BA 18.1 exempts 18+ at AWC. **Now:** allowed (C not blacked out in game 2).
-2. **3rd consecutive Short in game 1 (QLD): can she catch in game 2?** 35.9: "one (1) day's
-   rest is required from pitching and catching". Under "starts straight away", no.
-   **Now:** allowed for QLD players (BA players are already stopped by 18.1).
-3. **BA 17.1.4 in AYC U18:** a 15-year-old playing AYC U18 should use the 95 table. The
-   tracker uses the 105 table for everyone in AYC U18.
-4. **Missing dates of birth:** a player with no DOB is treated as 18+. In QLD Women's this
-   means the Open table and no under-18 pitcher/catcher rule. In Division 2 (14+),
-   that is wrong for any under-18 player without a DOB.
-5. **BQ Youth norms (AYWC, QLD):** the Youth pitching section was not available for this
-   audit, so AYWC follows BA.
+1. **QLD, Moderate or more in game 1: no catching in game 2 the same day.** The 35.9 rest from
+   catching starts straight away. Game 2 shows "⛔ No pitch or catch", C black, catching is ⚠️ Review.
+   (Maree Ferguson's Friday catch, Div 2, now shows ⚠️ Review.)
+2. **QLD, Short on the 3rd consecutive day in game 1: no catching in game 2.** The 35.9 rest
+   from pitching and catching starts straight away, then the 4th day is rest as before.
+3. **AYC U16 / U18: the pitching table goes by the player's age** (BA 17.1.4): 15 and under use
+   the 95 table, 16-17 the 105 table, whatever the division.
+4. **Missing dates of birth stay "treated as 18+".**
+
+Still not covered: the BQ Youth norms (AYWC, QLD) pitching section was not available for this
+audit, so AYWC follows BA.
 
 Little League divisions (LL, IL, JL, SL) are outside this audit.
